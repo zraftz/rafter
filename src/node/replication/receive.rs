@@ -3,11 +3,11 @@
 //! Owns term and prefix gates, conflict repair, follower commit advancement,
 //! and the ordered response emitted after mutation.
 
-use crate::{AppendEntries, AppendEntriesResponse, LogIndex, Message, NodeId, SharedEntries};
+use crate::{AppendEntries, AppendEntriesResponse, LogIndex, Message, NodeId, SharedEntries, Term};
 
 use super::super::{LocalProposalDropReason, Node, Output, Role};
 
-/// Local rejection reasons; both preserve the existing wire rejection frame.
+/// Local rejection reasons after the preceding log position has matched.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum AppendRejection {
     CommittedEntryConflict { index: LogIndex },
@@ -38,8 +38,10 @@ impl Node {
         // Accepted leader traffic refreshes the pre-vote stickiness hint.
         self.volatile.leader_hint = Some(leader_id);
 
-        if self.term_at(request.prev_log_index) != Some(request.prev_log_term) {
-            outputs.push(self.reject_append_entries(leader_id, sequence));
+        let local_term = self.term_at(request.prev_log_index);
+        if local_term != Some(request.prev_log_term) {
+            let hint = self.next_probe_index(request.prev_log_index, local_term);
+            outputs.push(self.append_entries_response(leader_id, false, hint, sequence));
             return outputs;
         }
 
@@ -63,6 +65,32 @@ impl Node {
 
         outputs.push(self.accept_append_entries(leader_id, match_index, sequence));
         outputs
+    }
+
+    /// Suggests a probe after the compacted prefix, after the log tip,
+    /// or before the conflicting run of entries in the retained log.
+    fn next_probe_index(&self, rejected: LogIndex, term: Option<Term>) -> LogIndex {
+        let snapshot_index = self.snapshot_index();
+        if rejected < snapshot_index {
+            return LogIndex(snapshot_index.0.saturating_add(1));
+        }
+        let last_log_index = self.last_log_index();
+        if rejected > last_log_index {
+            return LogIndex(last_log_index.0.saturating_add(1));
+        }
+        if rejected == snapshot_index {
+            return snapshot_index;
+        }
+
+        // Search only the contiguous conflicting run. The retained log is
+        // not required by bootstrap validation to be sorted by term.
+        let count = usize::try_from(rejected.0 - snapshot_index.0)
+            .expect("a retained index fits its local log offset");
+        let conflict_start = self.persistent.log[..count]
+            .iter()
+            .rposition(|entry| Some(entry.term) != term)
+            .map_or(0, |offset| offset + 1);
+        LogIndex(snapshot_index.0 + conflict_start as u64 + 1)
     }
 
     /// Returns the highest commit index this append frame proves locally.

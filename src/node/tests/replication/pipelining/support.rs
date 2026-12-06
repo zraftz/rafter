@@ -46,6 +46,7 @@ pub(super) fn seed_replicating(leader: &mut Node, follower: NodeId, match_index:
         next_index: match_index.next(),
         mode: ProgressMode::Replicate,
         inflights: Inflights::default(),
+        recovery_sequence: 0,
     };
 }
 

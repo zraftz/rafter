@@ -22,7 +22,8 @@
 //! use rafter::{Input, Message, Node, NodeConfig, NodeId, Output, PreVoteResponse, Role, Term};
 //!
 //! let config = NodeConfig::new(NodeId(1), vec![NodeId(2), NodeId(3)], 3)
-//!     .expect("valid raft config").with_election_jitter_ticks(0);
+//!     .expect("valid raft config")
+//!     .with_election_jitter_ticks(0);
 //! let mut node = Node::new(config);
 //! assert_eq!(node.role(), Role::Follower);
 //!
@@ -100,19 +101,12 @@
 //!
 //! # Snapshot Sender Authorization
 //!
-//! Snapshot receivers authorize a snapshot sender against the snapshot's Raft
-//! boundary membership when the metadata carries committed membership. A
-//! leader must therefore serve a snapshot whose boundary membership includes
-//! that leader as a voter. Under the built-in policy, a newly added leader is
-//! rejected if it tries to send an older compacted snapshot whose boundary
-//! predates its addition, even when that leader is a valid member of the
-//! current log suffix.
-//!
-//! Snapshot stores that can be reused across membership changes must respect
-//! this protocol constraint: do not hand a newly added leader an older snapshot
-//! descriptor unless that descriptor's boundary membership authorizes the
-//! leader, or unless the embedding layer replaces the built-in policy with a
-//! stronger authenticated authorization rule outside the Raft core.
+//! A receiver accepts a snapshot sender it recognizes as a replica in either
+//! its effective membership or the committed membership in the snapshot.
+//! A newly added leader can therefore send an older snapshot to a receiver
+//! that already knows about the addition. If both rosters predate the leader,
+//! the receiver needs a newer snapshot or a log update that establishes the
+//! new membership. The embedding still authenticates and fences peers.
 
 mod message;
 mod node;

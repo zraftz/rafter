@@ -36,8 +36,14 @@ struct WindowBudget {
 
 impl Node {
     fn begin_contact_round(&mut self) {
-        self.leader.heartbeat_sequence += 1;
+        self.advance_append_sequence();
         self.leader.heartbeat_elapsed = 0;
+    }
+
+    /// Allocates a newer echo for a relocated probe without postponing a
+    /// scheduled heartbeat to the other replicas.
+    pub(super) fn advance_append_sequence(&mut self) {
+        self.leader.heartbeat_sequence += 1;
     }
 
     /// Sends whatever the follower's progress mode admits.

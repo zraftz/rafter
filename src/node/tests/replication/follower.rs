@@ -177,7 +177,7 @@ fn follower_rejects_append_entries_with_mismatched_previous_log() {
         }),
     });
 
-    assert_append_entries_response(&outputs, NodeId(1), false, LogIndex::ZERO);
+    assert_append_entries_response(&outputs, NodeId(1), false, LogIndex(2));
 }
 
 #[test]

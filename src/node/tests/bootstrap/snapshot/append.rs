@@ -86,5 +86,5 @@ fn append_entries_rejects_previous_log_before_snapshot_boundary() {
 
     assert_eq!(node.last_log_index(), LogIndex(5));
     assert_eq!(node.commit_index(), LogIndex(5));
-    assert_append_entries_response(&outputs, NodeId(2), false, LogIndex::ZERO);
+    assert_append_entries_response(&outputs, NodeId(2), false, LogIndex(6));
 }

@@ -380,7 +380,6 @@ fn follower_append_response(node: &Node, success: bool) -> Input {
 
 /// Bootstraps a term-1 log, elects the node directly (minimal-protocol
 /// posture), and includes the term-2 leadership no-op that election appends.
-///
 /// Unhinted rejections move follower 2's probe back to index one. An
 /// acknowledgement at match zero confirms Replicate mode and fills the
 /// in-flight window. With the window bounds open, the returned frames

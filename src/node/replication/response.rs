@@ -32,7 +32,7 @@ impl Node {
         if response.success {
             self.accept_append_response(follower_id, response.match_index, &mut outputs);
         } else {
-            self.reject_append_response(follower_id, &mut outputs);
+            self.reject_append_response(follower_id, response, &mut outputs);
         }
 
         outputs
@@ -57,11 +57,18 @@ impl Node {
             let acknowledged = progress.match_index;
             progress.inflights.free_through(acknowledged);
 
-            // Only an acknowledgement reaching the snapshot boundary proves
-            // that the transfer's log prefix is present at the follower.
-            if !matches!(progress.mode, ProgressMode::Snapshot { .. })
-                || acknowledged >= snapshot_index
-            {
+            let confirmed = match progress.mode {
+                // Append acknowledgements can replace snapshot transfer only
+                // when they prove its log prefix has arrived at the follower.
+                ProgressMode::Snapshot { .. } => acknowledged >= snapshot_index,
+                // An older success can raise match_index without proving the
+                // position of a newer recovery probe.
+                ProgressMode::Probe { .. } if progress.recovery_sequence != 0 => {
+                    reported_match_index.0 >= progress.next_index.0.saturating_sub(1)
+                }
+                _ => true,
+            };
+            if confirmed {
                 progress.confirm_replicating();
             }
             progress.next_index = progress.next_index.max(acknowledged.next());
@@ -79,13 +86,48 @@ impl Node {
         self.replicate_to_follower(follower_id, ReplicationDemand::ProgressOnly, outputs);
     }
 
-    fn reject_append_response(&mut self, follower_id: NodeId, outputs: &mut Vec<Output>) {
+    fn reject_append_response(
+        &mut self,
+        follower_id: NodeId,
+        response: AppendEntriesResponse,
+        outputs: &mut Vec<Output>,
+    ) {
+        let sequence = self.leader.heartbeat_sequence;
         let snapshot_index = self.snapshot_index();
+        let last_sendable = LogIndex(self.last_log_index().0.saturating_add(1));
         let Some(progress) = self.reconcile_follower_progress_mut(follower_id) else {
             return;
         };
+        if response.sequence < progress.recovery_sequence || response.sequence > sequence {
+            return;
+        }
+
         if !matches!(progress.mode, ProgressMode::Snapshot { .. }) {
-            progress.collapse_into_probe(snapshot_index);
+            let hinted = response.match_index != LogIndex::ZERO && response.sequence != 0;
+            let candidate = if hinted {
+                response.match_index.min(last_sendable)
+            } else {
+                // Requests rejected after matching their prefix carry no hint.
+                LogIndex(progress.next_index.0.saturating_sub(1))
+            };
+            let next_index = candidate
+                .max(progress.match_index.next())
+                .max(snapshot_index);
+            if hinted
+                && next_index == progress.next_index
+                && matches!(progress.mode, ProgressMode::Probe { .. })
+            {
+                // Retry on a contact round if this hint cannot move the probe.
+                return;
+            }
+            let relocate = response.sequence != 0 && (hinted || next_index != progress.next_index);
+            progress.collapse_into_probe(next_index);
+            if relocate {
+                // Messages emitted before this relocation have older echoes.
+                // Rejections never update match_index or the commit index.
+                progress.recovery_sequence = sequence + 1;
+                self.advance_append_sequence();
+            }
         }
 
         self.replicate_to_follower(follower_id, ReplicationDemand::EnsureContact, outputs);

@@ -15,6 +15,8 @@ pub(in crate::node) struct Progress {
     pub next_index: LogIndex,
     pub mode: ProgressMode,
     pub inflights: Inflights,
+    /// First contact sequence that can reject the current recovery probe.
+    pub recovery_sequence: u64,
 }
 
 impl Progress {
@@ -28,6 +30,7 @@ impl Progress {
                 awaiting_response: false,
             },
             inflights: Inflights::default(),
+            recovery_sequence: 0,
         }
     }
 
@@ -38,17 +41,14 @@ impl Progress {
             next_index: last_log_index.next(),
             mode: ProgressMode::Replicate,
             inflights: Inflights::default(),
+            recovery_sequence: 0,
         }
     }
 
-    /// Collapses to probing after a rejection: the in-flight window is
-    /// forfeited and `next_index` walks back one step, never below the
-    /// acknowledged match (stale rejection storms cannot over-rewind) and
-    /// never below the snapshot boundary (below it the follower needs the
-    /// snapshot, not the log).
-    pub(in crate::node) fn collapse_into_probe(&mut self, snapshot_index: LogIndex) {
-        let floor = self.match_index.next().max(snapshot_index);
-        self.next_index = LogIndex(self.next_index.0.saturating_sub(1)).max(floor);
+    /// Forfeits the optimistic in-flight window and reprobes at a position
+    /// the caller has bounded by the acknowledged prefix and snapshot.
+    pub(in crate::node) fn collapse_into_probe(&mut self, next_index: LogIndex) {
+        self.next_index = next_index;
         self.mode = ProgressMode::Probe {
             awaiting_response: false,
         };

@@ -15,9 +15,9 @@ pub struct AppendEntries {
     pub prev_log_index: LogIndex,
     /// Term stored at `prev_log_index`.
     pub prev_log_term: Term,
-    /// Heartbeat round this append belongs to; echoed by the response so
-    /// leaders can order acknowledgements against read-index registrations.
-    /// Zero means unknown and by construction never satisfies a read barrier.
+    /// Leader contact sequence, echoed to order acknowledgements against
+    /// read barriers and distinguish relocated replication probes.
+    /// Zero means unknown and never satisfies a read barrier.
     pub sequence: u64,
     /// Contiguous entries following `prev_log_index`.
     pub entries: SharedEntries,
@@ -34,8 +34,9 @@ pub struct AppendEntriesResponse {
     pub follower_id: NodeId,
     /// Whether the follower matched the preceding log position and appended.
     pub success: bool,
-    /// Greatest log index confirmed by this response.
+    /// Greatest confirmed index on success. On rejection, a nonzero value
+    /// suggests the next index to probe. A rejection never confirms a match.
     pub match_index: LogIndex,
-    /// Echo of the request's heartbeat round; zero is an unknown sequence echo.
+    /// Echo of the request's contact sequence. Zero means unknown.
     pub sequence: u64,
 }
