@@ -75,33 +75,11 @@ impl NodeConfig {
         self
     }
 
-    /// Requests leader-lease reads (thesis 6.4.2).
+    /// Records the request for leader-lease reads.
     ///
-    /// A leader whose authority a quorum acknowledged within half an election
-    /// timeout may grant read barriers without another round trip. Outside
-    /// that window, reads fall back to normal `ReadIndex` confirmation.
-    ///
-    /// # Safety assumption
-    ///
-    /// Lease reads are linearizable only if no node's tick cadence runs more
-    /// than twice as fast as another's. Ticks stand in for wall-clock progress
-    /// in this sans-I/O kernel, so the assumption concerns how frequently each
-    /// process drives its node rather than system-clock synchronization.
-    ///
-    /// The lease also relies on voters refusing to depose a live leader. The
-    /// request therefore becomes effective only while pre-vote and
-    /// check-quorum are both effective. Disabling either foundation suspends
-    /// lease behavior without erasing the request; restoring both makes it
-    /// effective again.
-    ///
-    /// The same refusal is what a leader waives when it initiates a
-    /// leadership transfer that reaches its target: `TimeoutNow` instructs one
-    /// voter to campaign without a pre-vote poll, and the network bounds no
-    /// message's delay. A leader that has emitted one therefore grants no
-    /// further lease reads for the remainder of that term, and falls back to
-    /// the quorum `ReadIndex` round trip, whose evidence does not depend on
-    /// the refusal. Abandoning the transfer locally does not restore the
-    /// lease; only a new term does.
+    /// Lease reads are suspended until voters can uphold a lease across
+    /// binding elections and restarts. A multi-voter `ReadIndex` therefore
+    /// waits for fresh quorum confirmation even when lease reads are requested.
     #[must_use]
     pub fn with_lease_reads(mut self, lease_reads: bool) -> Self {
         self.requested_features.request_lease_reads(lease_reads);
@@ -183,8 +161,7 @@ impl NodeConfig {
 
     /// Returns whether leader-lease reads are effective.
     ///
-    /// Lease reads require an affirmative request plus effective pre-vote and
-    /// check-quorum behavior.
+    /// Lease reads are currently suspended, so this returns `false`.
     #[must_use]
     pub fn lease_reads(&self) -> bool {
         self.effective_features().lease_reads()
@@ -195,7 +172,8 @@ impl NodeConfig {
             .effective(self.election_timeout_ticks)
     }
 
-    /// Returns the lease window: half the election timeout, in local ticks.
+    /// Returns the configured lease window, half the election timeout in local ticks.
+    /// This value does not establish an active read lease.
     #[must_use]
     pub fn read_lease_ticks(&self) -> u64 {
         self.election_timeout_ticks / 2

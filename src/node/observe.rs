@@ -145,21 +145,10 @@ impl Node {
             .collect()
     }
 
-    /// Whether a read barrier requested right now would grant from the
-    /// leader lease without a quorum round trip.
+    /// Whether the next read barrier can use a leader lease.
     ///
-    /// This is the lease fast path's own condition rather than a reading of
-    /// the lease timer, so it is `false` whenever the barrier would instead be
-    /// refused or take the round trip: while a leadership transfer is in
-    /// progress, for the rest of a term in which this leader authorized a
-    /// deposition with `TimeoutNow`, before this term's first commit, and
-    /// outside the lease window.
-    ///
-    /// It is also `false` on a single-voter membership, which grants barriers
-    /// with no round trip on quorum evidence rather than on the lease. A
-    /// caller asking "is the lease carrying my reads" gets a truthful no; a
-    /// caller asking "will this read cost a round trip" must also consider
-    /// that case.
+    /// Lease reads are currently suspended, so this returns `false`. A
+    /// single-voter group can still grant a barrier from its own quorum.
     #[must_use]
     pub fn read_lease_active(&self) -> bool {
         self.lease_grant_available()

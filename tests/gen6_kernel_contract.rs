@@ -1,10 +1,4 @@
-//! Regression suite, adopted from the gen-6 hunt: public-API doc claims that
-//! the body did not deliver. Each test asserts the DOCUMENTED behaviour, so it
-//! fails if a doc and its body drift apart again.
-//!
-//! Two of the three were resolved by correcting the body, and one by
-//! correcting the claim: `leader_replication_progress` reports followers, and
-//! a leader has no replication stream toward itself to report.
+//! Public contracts for reads, replication progress, and local snapshots.
 
 use rafter::{
     ApplicationSnapshotKind, ApplicationSnapshotMetadata, ApplicationSnapshotVersion, Input,
@@ -40,7 +34,7 @@ fn minimal_leader() -> Node {
     node
 }
 
-fn lease_leader_with_commit() -> Node {
+fn leader_with_lease_requested() -> Node {
     let config = NodeConfig::new(
         NodeId(1),
         vec![NodeId(2), NodeId(3)],
@@ -82,28 +76,46 @@ fn lease_leader_with_commit() -> Node {
         }),
     });
     assert_eq!(node.commit_index(), LogIndex(1));
-    assert!(node.read_lease_active());
     node
 }
 
-/// `Node::read_lease_active` doc:
-///   "Whether a read barrier requested right now would grant from the leader
-///    lease without a quorum round trip."
 #[test]
-fn read_lease_active_predicts_whether_a_barrier_grants_from_the_lease() {
-    let mut leader = lease_leader_with_commit();
-    let _ = leader.step(Input::TransferLeadership { target: NodeId(2) });
+fn requesting_lease_reads_still_requires_a_fresh_quorum() {
+    let mut leader = leader_with_lease_requested();
+    assert!(!leader.read_lease_active());
 
-    let predicted = leader.read_lease_active();
-    let outputs = leader.step(Input::ReadIndex { read_id: ReadId(1) });
-    let actually_granted = outputs
+    let read_id = ReadId(1);
+    let outputs = leader.step(Input::ReadIndex { read_id });
+    assert!(!outputs
         .iter()
-        .any(|output| matches!(output, Output::ReadIndexGranted { .. }));
+        .any(|output| matches!(output, Output::ReadIndexGranted { .. })));
+    assert_eq!(leader.pending_read_count(), 1);
 
-    assert_eq!(
-        predicted, actually_granted,
-        "read_lease_active() promised {predicted} but the barrier produced {outputs:?}"
-    );
+    let sequence = outputs
+        .iter()
+        .find_map(|output| match output {
+            Output::Send {
+                to: NodeId(2),
+                message: Message::AppendEntries(append),
+            } => Some(append.sequence),
+            _ => None,
+        })
+        .expect("the read starts a new quorum round");
+    let outputs = leader.step(Input::Message {
+        from: NodeId(2),
+        message: Message::AppendEntriesResponse(rafter::AppendEntriesResponse {
+            term: leader.current_term(),
+            follower_id: NodeId(2),
+            success: true,
+            match_index: LogIndex(1),
+            sequence,
+        }),
+    });
+    assert!(outputs.contains(&Output::ReadIndexGranted {
+        read_id,
+        read_index: LogIndex(1),
+    }));
+    assert_eq!(leader.pending_read_count(), 0);
 }
 
 /// `Node::leader_replication_progress` doc:

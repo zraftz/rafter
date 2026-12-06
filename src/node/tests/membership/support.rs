@@ -32,29 +32,17 @@ pub(super) fn stable_configuration(
 }
 
 pub(super) fn committed_leader_with_learner_config() -> Node {
-    committed_leader_with_learner_config_options(false)
+    committed_leader_with_configuration(learner_configuration())
 }
 
-pub(super) fn committed_leader_with_learner_config_and_lease_reads() -> Node {
-    committed_leader_with_learner_config_options(true)
+pub(super) fn committed_leader_after_removing_voter() -> Node {
+    committed_leader_with_configuration(stable_configuration(ConfigurationId(3), &[1, 2, 3]))
 }
 
-fn committed_leader_with_learner_config_options(lease_reads: bool) -> Node {
-    committed_leader_with_configuration(learner_configuration(), lease_reads)
-}
-
-pub(super) fn committed_leader_after_removing_voter_with_lease_reads() -> Node {
-    committed_leader_with_configuration(stable_configuration(ConfigurationId(3), &[1, 2, 3]), true)
-}
-
-fn committed_leader_with_configuration(
-    configuration: ConfigurationEntry,
-    lease_reads: bool,
-) -> Node {
+fn committed_leader_with_configuration(configuration: ConfigurationEntry) -> Node {
     let mut leader = Node::from_bootstrap(
         NodeConfig::new(NodeId(1), vec![NodeId(2), NodeId(3), NodeId(4)], 3)
-            .expect("test Raft node config is valid")
-            .with_lease_reads(lease_reads),
+            .expect("test Raft node config is valid"),
         BootstrapState {
             current_term: Term(2),
             voted_for: None,

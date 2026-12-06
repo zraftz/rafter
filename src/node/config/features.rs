@@ -5,6 +5,10 @@
 
 use super::MIN_CHECK_QUORUM_ELECTION_TIMEOUT_TICKS;
 
+// Voters do not uphold the lease promise across binding votes and restart.
+// Until they do, every multi-voter ReadIndex needs a fresh quorum.
+const LEASE_READS_AVAILABLE: bool = false;
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) struct RequestedFeatures {
     pre_vote: bool,
@@ -46,7 +50,7 @@ impl RequestedFeatures {
         let pre_vote = self.pre_vote;
         let check_quorum =
             self.check_quorum && election_timeout_ticks >= MIN_CHECK_QUORUM_ELECTION_TIMEOUT_TICKS;
-        let lease_reads = self.lease_reads && pre_vote && check_quorum;
+        let lease_reads = self.lease_reads && pre_vote && check_quorum && LEASE_READS_AVAILABLE;
 
         EffectiveFeatures {
             pre_vote,

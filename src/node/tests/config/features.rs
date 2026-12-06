@@ -12,7 +12,7 @@ fn config(election_timeout_ticks: u64) -> NodeConfig {
 }
 
 #[test]
-fn production_features_are_requested_by_default_but_leases_are_opt_in() {
+fn active_production_features_are_enabled_by_default() {
     let config = config(3);
 
     assert!(config.pre_vote());
@@ -21,18 +21,18 @@ fn production_features_are_requested_by_default_but_leases_are_opt_in() {
 }
 
 #[test]
-fn lease_request_survives_temporarily_disabled_dependencies() {
-    let without_pre_vote = config(3).with_lease_reads(true).with_pre_vote(false);
-    assert!(!without_pre_vote.lease_reads());
+fn requesting_a_lease_does_not_enable_lease_reads() {
+    let requested = config(3).with_lease_reads(true);
+    assert!(requested.pre_vote());
+    assert!(requested.check_quorum());
+    assert!(!requested.lease_reads());
 
-    let restored_pre_vote = without_pre_vote.with_pre_vote(true);
-    assert!(restored_pre_vote.lease_reads());
-
-    let without_check_quorum = restored_pre_vote.with_check_quorum(false);
-    assert!(!without_check_quorum.lease_reads());
-
-    let restored_check_quorum = without_check_quorum.with_check_quorum(true);
-    assert!(restored_check_quorum.lease_reads());
+    let reconfigured = requested
+        .with_pre_vote(false)
+        .with_check_quorum(false)
+        .with_pre_vote(true)
+        .with_check_quorum(true);
+    assert!(!reconfigured.lease_reads());
 }
 
 #[test]

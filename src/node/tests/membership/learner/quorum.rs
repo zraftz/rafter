@@ -1,4 +1,4 @@
-//! Learner and removed-voter exclusion from commit, read, and lease quorums.
+//! Learner and removed-voter exclusion from commit and read quorums.
 
 use super::super::support::*;
 
@@ -37,38 +37,12 @@ fn learner_acknowledgement_cannot_satisfy_read_index_quorum_but_voter_can() {
 }
 
 #[test]
-fn learner_acknowledgement_cannot_confirm_read_lease_but_voter_can() {
-    let mut leader = committed_leader_with_learner_config_and_lease_reads();
-    assert!(leader.is_effective_learner(NodeId(4)));
-    assert!(!leader.read_lease_active());
-
-    let broadcasts = leader.step(Input::Tick);
-    let Some(learner_append) = append_entries_to(&broadcasts, NodeId(4)) else {
-        panic!("lease round must reach learner");
-    };
-    let learner_round = learner_append.sequence;
-    let Some(voter_append) = append_entries_to(&broadcasts, NodeId(2)) else {
-        panic!("lease round must reach voter");
-    };
-    let voter_round = voter_append.sequence;
-
-    let learner_match = leader.last_log_index();
-    let _ = acknowledge_round(&mut leader, NodeId(4), learner_match, learner_round);
-    assert!(!leader.read_lease_active());
-
-    let voter_match = leader.last_log_index();
-    let _ = acknowledge_round(&mut leader, NodeId(2), voter_match, voter_round);
-    assert!(leader.read_lease_active());
-}
-
-#[test]
-fn removed_voter_acknowledgement_cannot_satisfy_commit_read_index_or_lease_quorum() {
-    let mut leader = committed_leader_after_removing_voter_with_lease_reads();
+fn removed_voter_acknowledgement_cannot_satisfy_commit_or_read_index_quorum() {
+    let mut leader = committed_leader_after_removing_voter();
     let committed_membership = MembershipConfig::stable(membership(&[1, 2, 3]));
     assert_eq!(leader.committed_membership(), committed_membership);
     assert_eq!(leader.effective_membership(), committed_membership);
     assert!(!leader.is_effective_voter(NodeId(4)));
-    assert!(!leader.read_lease_active());
 
     let _ = leader.step(Input::ClientProposal {
         payload: b"current-voters-only".to_vec(),
@@ -90,12 +64,10 @@ fn removed_voter_acknowledgement_cannot_satisfy_commit_read_index_or_lease_quoru
         .all(|output| !matches!(output, Output::ReadIndexGranted { .. })));
     assert_eq!(leader.commit_index(), LogIndex(2));
     assert_eq!(leader.pending_read_count(), 1);
-    assert!(!leader.read_lease_active());
 
     let voter_outputs = acknowledge_round(&mut leader, NodeId(2), LogIndex(3), round);
     assert_eq!(leader.commit_index(), LogIndex(3));
     assert_eq!(leader.pending_read_count(), 0);
-    assert!(leader.read_lease_active());
     assert!(voter_outputs.iter().any(|output| matches!(
         output,
         Output::ReadIndexGranted {

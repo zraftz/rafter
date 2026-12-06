@@ -1,27 +1,5 @@
-//! Regression suite, adopted from the gen-6 red-team hunt: the leader lease
-//! must not outlive the deposition the leader itself authorized with
-//! `TimeoutNow`.
-//!
-//! `NodeConfig::with_lease_reads` justifies the lease's safety with:
-//!   "The lease also relies on voters refusing to depose a live leader. The
-//!    request therefore becomes effective only while pre-vote and check-quorum
-//!    are both effective."
-//!
-//! `Node::handle_timeout_now` documents the waiver of exactly that refusal:
-//!   "the real, term-incrementing election, bypassing pre-vote and leader
-//!    stickiness -- that bypass is the message's entire purpose".
-//!
-//! The kernel's guard used to be `read_index_batch` rejecting barriers while
-//! `leader.pending_transfer.is_some()`. That guard is total over the *local
-//! transfer record*, which `tick_leadership_transfer` deletes after one
-//! election timeout. It is not total over the lifetime of the authorization,
-//! which is an already-emitted message with no expiry — so the lease is now
-//! waived for the remainder of the term instead, and these tests pin the
-//! difference. The scenario is deliberately a whole three-node execution
-//! rather than a synthesized state: the authorization has to be genuinely on
-//! the wire while the record ages out, and the deposition has to be genuinely
-//! won, or the test would be asserting against a state the protocol cannot
-//! reach.
+//! Read barriers during and after a leadership transfer, including with the
+//! legacy lease option requested.
 
 use std::collections::BTreeMap;
 
@@ -62,10 +40,6 @@ struct Net {
 }
 
 impl Net {
-    fn new() -> Self {
-        Self::with_lease_reads(true)
-    }
-
     fn with_lease_reads(lease_reads: bool) -> Self {
         let mut nodes = BTreeMap::new();
         nodes.insert(1, configured_node(1, &[2, 3], lease_reads));
@@ -131,13 +105,9 @@ impl Net {
     }
 }
 
-/// Elects node 1 and commits one application entry in its term, leaving a
-/// confirmed lease.
-fn healthy_lease_leader() -> Net {
-    healthy_leader(Net::new())
-}
-
-fn healthy_leader(mut net: Net) -> Net {
+/// Elects node 1 and commits one application entry in its term.
+fn healthy_leader(request_lease: bool) -> Net {
+    let mut net = Net::with_lease_reads(request_lease);
     for _ in 0..ELECTION_TIMEOUT_TICKS {
         let _ = net.step(1, Input::Tick);
     }
@@ -153,13 +123,10 @@ fn healthy_leader(mut net: Net) -> Net {
     net
 }
 
-/// Control: the same execution with the lease fast path disabled. The
-/// quorum-confirmed `ReadIndex` path must not grant synchronously, because a
-/// grant requires acknowledgement of a round broadcast after registration and
-/// the followers have moved to the new term.
+/// The default read path also waits for a fresh quorum after transfer expiry.
 #[test]
 fn quorum_read_after_an_expired_transfer_is_not_granted() {
-    let mut net = healthy_leader(Net::with_lease_reads(false));
+    let mut net = healthy_leader(false);
     assert!(!net.node(1).read_lease_active(), "lease path is off");
 
     net.hold_timeout_now = true;
@@ -194,10 +161,8 @@ fn quorum_read_after_an_expired_transfer_is_not_granted() {
 }
 
 #[test]
-fn lease_read_is_refused_while_the_transfer_record_exists() {
-    // Baseline: the guard the kernel does have.
-    let mut net = healthy_lease_leader();
-    assert!(net.node(1).read_lease_active());
+fn read_is_refused_while_the_transfer_record_exists() {
+    let mut net = healthy_leader(true);
     net.hold_timeout_now = true;
     let _ = net.step(1, Input::TransferLeadership { target: NodeId(2) });
 
@@ -216,8 +181,8 @@ fn lease_read_is_refused_while_the_transfer_record_exists() {
 }
 
 #[test]
-fn lease_read_after_an_expired_transfer_returns_a_stale_index() {
-    let mut net = healthy_lease_leader();
+fn requesting_lease_reads_still_requires_quorum_after_transfer_expiry() {
+    let mut net = healthy_leader(true);
     let stale_commit = net.node(1).commit_index();
 
     // Node 1 authorizes node 2 to depose it immediately. The network is slow:
@@ -226,21 +191,13 @@ fn lease_read_after_an_expired_transfer_returns_a_stale_index() {
     let _ = net.step(1, Input::TransferLeadership { target: NodeId(2) });
     assert_eq!(net.held.len(), 1, "the TimeoutNow is on the wire");
 
-    // Healthy leadership while the authorization sits on the wire: node 1
-    // heartbeats, both followers acknowledge, the lease checkpoint machine
-    // confirms every round, and `tick_leadership_transfer` counts the transfer
-    // record down to zero after one election timeout. Ticking well past that
-    // shows the exposure is not a bounded window -- the record is gone, the
-    // message is not.
+    // The leader stays connected while its local transfer deadline passes.
     for _ in 0..(4 * ELECTION_TIMEOUT_TICKS) {
         let _ = net.step(1, Input::Tick);
     }
     assert_eq!(net.node(1).role(), Role::Leader);
 
-    // The transfer record really is gone: the leader accepts proposals again,
-    // which it refuses while a transfer is live. So nothing local remembers
-    // the authorization, and the waiver cannot be the record under another
-    // name.
+    // The leader resumes accepting proposals after its local transfer expires.
     let outputs = net.step(
         1,
         Input::ClientProposal {
@@ -255,12 +212,7 @@ fn lease_read_after_an_expired_transfer_returns_a_stale_index() {
     );
     let stale_commit = net.node(1).commit_index().max(stale_commit);
 
-    // What survives is the waiver. The lease is void for the rest of the term,
-    // and a barrier takes the quorum round trip instead of short-circuiting.
-    assert!(
-        !net.node(1).read_lease_active(),
-        "an emitted TimeoutNow waives the lease for the rest of the term"
-    );
+    assert!(!net.node(1).read_lease_active());
     let outputs = net.step(
         1,
         Input::ReadIndex {
@@ -281,10 +233,10 @@ fn lease_read_after_an_expired_transfer_returns_a_stale_index() {
                 ..
             }
         )),
-        "the barrier takes the quorum round trip rather than the lease: {outputs:?}"
+        "the barrier starts a fresh quorum round: {outputs:?}"
     );
     // With both followers reachable the round trip completes inside the pump,
-    // so this read is answered -- by quorum evidence, not by the lease. The
+    // so this read is answered by quorum evidence. The
     // grant is emitted on node 1's response step, which `pump` consumes, so
     // the observable form is that nothing is left pending.
     assert_eq!(
@@ -337,8 +289,8 @@ fn lease_read_after_an_expired_transfer_returns_a_stale_index() {
         .collect();
     assert!(
         granted.is_empty(),
-        "STALE LEASE READ: deposed leader {:?} granted read_index {:?} while \
-         the term-{:?} leader had already committed through {fresh_commit}",
+        "node {:?} granted read_index {:?} without a quorum after the new leader \
+         in term {:?} committed through {fresh_commit}",
         net.node(1).id(),
         granted,
         net.node(2).current_term(),

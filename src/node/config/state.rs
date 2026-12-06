@@ -15,8 +15,8 @@ impl NodeConfig {
     /// `election_timeout_ticks` must be at least one. Production configurations
     /// should use at least three ticks and keep the heartbeat interval below the
     /// election timeout. A one-tick timeout remains useful for controlled tests,
-    /// but makes check-quorum and lease reads ineffective because a leader has
-    /// no tick on which to refresh quorum evidence before the window closes.
+    /// but makes check-quorum ineffective because a leader has no tick on
+    /// which to refresh quorum evidence before the window closes.
     ///
     /// ```
     /// use rafter::{NodeConfig, NodeConfigError, NodeId};

@@ -57,10 +57,8 @@ impl Node {
             return reject_reads(read_ids, ReadIndexRejection::NoCommitInCurrentTerm);
         }
 
-        // Inside a held lease, leadership was quorum-confirmed within the
-        // window: the barrier grants immediately, no round trip (thesis
-        // 6.4.2; the tick-skew assumption is documented on
-        // `NodeConfig::with_lease_reads`).
+        // A held lease could bypass the quorum round trip. The configuration
+        // keeps this path unavailable until voters can uphold that lease.
         if self.lease_grant_available() {
             return grant_reads(read_ids, self.volatile.commit_index);
         }
