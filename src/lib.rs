@@ -99,14 +99,14 @@
 //! fence removed or otherwise unauthorized peers at the transport or routing
 //! layer.
 //!
-//! # Snapshot Sender Authorization
+//! # Snapshot Authors and Senders
 //!
-//! A receiver accepts a snapshot sender it recognizes as a replica in either
-//! its effective membership or the committed membership in the snapshot.
-//! A newly added leader can therefore send an older snapshot to a receiver
-//! that already knows about the addition. If both rosters predate the leader,
-//! the receiver needs a newer snapshot or a log update that establishes the
-//! new membership. The embedding still authenticates and fences peers.
+//! The author (`writer_id`) must be a replica in the snapshot's committed
+//! membership, or the bootstrap membership if the descriptor omits it.
+//!
+//! The receiver accepts a sender in its effective membership or the
+//! descriptor's committed membership. A newly added leader can relay an older
+//! snapshot to a receiver that recognizes it. Authenticate and fence peers.
 
 mod message;
 mod node;
