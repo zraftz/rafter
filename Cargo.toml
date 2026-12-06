@@ -1,0 +1,18 @@
+[package]
+name = "rafter"
+version = "0.0.2-alpha.1"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0"
+description = "Deterministic, sans-I/O Raft protocol kernel."
+
+[dev-dependencies]
+proptest = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"

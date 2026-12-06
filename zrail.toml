@@ -1,0 +1,361 @@
+# Architecture contract for the standalone Raft kernel. Uses zrail 0.0.3-rc.8.
+schema = 2
+adapters = ["rust"]
+
+[repository]
+roots = ["."]
+exclude = ["target/**"]
+workspace_members = "exact"
+nested_git = "deny"
+submodules = "deny"
+symlinks = "inside"
+
+[dependencies]
+mode = "locked"
+unassigned_packages = "deny"
+cycles = "deny"
+
+[[dependencies.crate_root]]
+package = "proptest"
+root = "proptest"
+reason = "The published proptest library exposes the proptest crate root."
+[dependencies.crate_root.source]
+kind = "registry"
+requirement = "1"
+
+[source.rust]
+module_docs = "required"
+facades = "declarative"
+entrypoints = "declarative"
+tests = "sibling"
+
+[[source.rust.file_roles]]
+path = "src/node/bootstrap/validate/mod.rs"
+role = "implementation"
+reason = "The author rule is deliberately sited in the one place that sees only a durable image, beside the BootstrapState validation that applies it. The log child module holds the per-entry checks these call."
+
+[[source.rust.file_roles]]
+path = "src/node/replication/snapshot/receive/mod.rs"
+role = "implementation"
+reason = "Three private Node helpers shared by the chunk, disposition, and whole child modules. They are the follower-side snapshot authority those siblings agree on; moving them into any one of the three would invert the dependency."
+
+[source.rust.macros]
+mode = "deny-unreviewed"
+
+[[source.rust.macros.allow]]
+name = "Clone"
+field_mutation = "none"
+reason = "The builtin Clone derive duplicates a data type field by field."
+
+[[source.rust.macros.allow]]
+name = "Copy"
+field_mutation = "none"
+reason = "The builtin Copy derive marks a data type as trivially duplicated."
+
+[[source.rust.macros.allow]]
+name = "Debug"
+field_mutation = "none"
+reason = "The builtin Debug derive renders a data type for diagnostics only."
+
+[[source.rust.macros.allow]]
+name = "Default"
+field_mutation = "none"
+reason = "The builtin Default derive composes per-field defaults."
+
+[[source.rust.macros.allow]]
+name = "Eq"
+field_mutation = "none"
+reason = "The builtin Eq derive asserts reflexive equality for a data type."
+
+[[source.rust.macros.allow]]
+name = "Hash"
+field_mutation = "none"
+resolution = "conservative"
+reason = "The builtin Hash derive feeds a data type's fields to a hasher."
+
+[[source.rust.macros.allow]]
+name = "Ord"
+field_mutation = "none"
+reason = "The builtin Ord derive orders a data type by declaration order."
+
+[[source.rust.macros.allow]]
+name = "PartialEq"
+field_mutation = "none"
+reason = "The builtin PartialEq derive compares a data type field by field."
+
+[[source.rust.macros.allow]]
+name = "PartialOrd"
+field_mutation = "none"
+reason = "The builtin PartialOrd derive orders a data type by declaration order."
+
+[[source.rust.macros.allow]]
+name = "assert"
+field_mutation = "none"
+resolution = "conservative"
+reason = "The std `assert` expansion evaluates an ordinary Rust condition and panics."
+
+[[source.rust.macros.allow]]
+name = "assert_eq"
+field_mutation = "none"
+resolution = "conservative"
+reason = "The std `assert_eq` expansion compares two ordinary Rust expressions and panics."
+
+[[source.rust.macros.allow]]
+name = "assert_ne"
+field_mutation = "none"
+resolution = "conservative"
+reason = "The std `assert_ne` expansion compares two ordinary Rust expressions and panics."
+
+[[source.rust.macros.allow]]
+name = "format"
+field_mutation = "none"
+resolution = "conservative"
+reason = "The std `format` expansion renders ordinary Rust expressions into a String."
+
+[[source.rust.macros.allow]]
+name = "write"
+field_mutation = "none"
+resolution = "conservative"
+reason = "The std `write` expansion formats ordinary Rust expressions into a writer."
+
+[[source.rust.macros.allow]]
+name = "writeln"
+resolution = "conservative"
+reason = "The std `writeln` expansion formats ordinary Rust expressions into a writer."
+
+[[source.rust.macros.allow]]
+name = "matches"
+field_mutation = "none"
+resolution = "conservative"
+reason = "The std `matches` expansion tests one ordinary Rust expression against a pattern."
+
+[[source.rust.macros.allow]]
+name = "panic"
+field_mutation = "none"
+reason = "The std `panic` expansion aborts the current thread; the house style reviews each use."
+
+[[source.rust.macros.allow]]
+name = "unreachable"
+field_mutation = "none"
+inputs = "opaque"
+reason = "The std `unreachable` expansion marks an impossible state; the house style reviews each use."
+
+[[source.rust.macros.allow]]
+name = "vec"
+field_mutation = "none"
+resolution = "conservative"
+reason = "The std `vec` expansion builds a Vec from ordinary Rust expressions."
+
+[[source.rust.macros.allow]]
+name = "proptest::prelude::proptest"
+inputs = "opaque"
+reason = "The reviewed `proptest` expansion is a strategy-and-body token DSL that declares the generated test items named below."
+[source.rust.macros.allow.source]
+kind = "cargo-lock"
+package = "proptest"
+
+[[source.rust.macros.allow]]
+name = "proptest::prelude::prop_oneof"
+inputs = "opaque"
+reason = "The reviewed `prop_oneof` expansion is a weighted-strategy token DSL."
+[source.rust.macros.allow.source]
+kind = "cargo-lock"
+package = "proptest"
+
+[[source.rust.macros.allow]]
+name = "proptest::prelude::prop_assert_eq"
+inputs = "opaque"
+reason = "The reviewed `prop_assert_eq` expansion compares ordinary Rust expressions and returns a test failure."
+[source.rust.macros.allow.source]
+kind = "cargo-lock"
+package = "proptest"
+
+[[source.rust.item_macros]]
+path = "tests/leader_append_only_property.rs"
+name = "proptest"
+reason = "The reviewed `proptest` expansion declares items in this file."
+
+[[source.rust.item_macros]]
+path = "tests/properties.rs"
+name = "proptest"
+reason = "The reviewed `proptest` expansion declares items in this file."
+
+[source.rust.hygiene]
+unsafe = "deny"
+lint_suppressions = "reasoned"
+deny_methods = ["unwrap"]
+deny_macros = ["todo", "unimplemented", "dbg"]
+
+[source.rust.size.facade]
+target = 100
+hard = 225
+
+[source.rust.size.implementation]
+target = 300
+hard = 1000
+
+[source.rust.size.test]
+target = 400
+hard = 1500
+
+[source.rust.size.auxiliary]
+target = 600
+hard = 1500
+
+[profiles.no-ambient-services]
+[profiles.no-ambient-services.effects]
+deny = [
+  "network",
+  "async-runtime",
+  "database",
+  "container-runtime",
+  "randomness",
+]
+
+[profiles.sealed-production]
+reachability = "production"
+[profiles.sealed-production.effects]
+deny = [
+  "filesystem",
+  "network",
+  "process",
+  "thread",
+  "wall-clock",
+  "environment",
+  "async-runtime",
+  "database",
+  "container-runtime",
+  "randomness",
+]
+
+[[layer]]
+name = "kernel"
+packages = ["rafter"]
+may_depend_on = []
+profiles = ["no-ambient-services", "sealed-production"]
+reason = "The deterministic Raft kernel has no production dependencies. Proptest is used for tests."
+
+[layer.dependencies]
+external = "locked"
+
+[[scope]]
+name = "kernel-sans-io"
+include = ["src/**"]
+reason = "The protocol kernel is sans-IO and deterministic: no filesystem, network, process, thread, clock, environment, or async runtime."
+[scope.symbols]
+deny = [
+  "std::fs",
+  "std::net",
+  "std::io",
+  "std::process",
+  "std::thread",
+  "std::time",
+  "std::env",
+  "tokio",
+  "async_trait",
+]
+
+[[owner]]
+name = "node-term-authority"
+kind = "field-write"
+reachability = "production"
+within = ["src/**"]
+match = "crate::node::state::core::PersistentState::current_term"
+allow = ["src/node/election.rs", "src/node/lifecycle.rs"]
+reason = "The current term advances only where an election or a lifecycle transition decides it."
+
+[[owner]]
+name = "node-vote-authority"
+kind = "field-write"
+reachability = "production"
+within = ["src/**"]
+match = "crate::node::state::core::PersistentState::voted_for"
+allow = ["src/node/election.rs", "src/node/lifecycle.rs"]
+reason = "A vote is recorded only where an election or a lifecycle transition decides it."
+
+[[owner]]
+name = "node-role-authority"
+kind = "field-write"
+reachability = "production"
+within = ["src/**"]
+match = "crate::node::state::core::VolatileState::role"
+allow = ["src/node/election.rs", "src/node/lifecycle.rs"]
+reason = "Role changes only through an election outcome or a lifecycle transition."
+
+[[owner]]
+name = "node-leader-state-authority"
+kind = "field-write"
+reachability = "production"
+within = ["src/**"]
+match = "crate::node::Node::leader"
+allow = [
+  "src/node/lifecycle.rs",
+  "src/node/election.rs",
+  "src/node/transfer.rs",
+  "src/node/replication/send.rs",
+  "src/node/replication/authority.rs",
+]
+reason = "Leader state lives in the leadership modules: replaced wholesale at lifecycle transitions, and its interior bookkeeping (tick counters, pending transfer, deposition waiver, lease) advances only in election, transfer, and replication send/authority."
+
+[[owner]]
+name = "node-derived-state-authority"
+kind = "field-write"
+reachability = "production"
+within = ["src/**"]
+match = "crate::node::Node::derived"
+allow = ["src/node/log.rs"]
+reason = "Derived state is rebuilt only where the log that derives it changes."
+
+[[owner]]
+name = "node-election-progress-authority"
+kind = "field-mutation"
+reachability = "production"
+within = ["src/**"]
+match = "crate::node::Node::election"
+mutating_methods = ["advance_timeout", "begin_election", "begin_pre_vote", "record_pre_vote", "record_vote"]
+allow = ["src/node/election.rs"]
+reason = "Election progress advances only in the election module."
+
+[[owner]]
+name = "node-election-lifecycle-authority"
+kind = "field-mutation"
+reachability = "production"
+within = ["src/**"]
+match = "crate::node::Node::election"
+mutating_methods = ["enter_leadership", "reset_for_follower"]
+allow = ["src/node/lifecycle.rs"]
+reason = "Entering leadership and falling back to follower are lifecycle transitions."
+
+[[owner]]
+name = "node-election-timeout-authority"
+kind = "field-mutation"
+reachability = "production"
+within = ["src/**"]
+match = "crate::node::Node::election"
+mutating_methods = ["reset_timeout"]
+allow = [
+  "src/node/election.rs",
+  "src/node/replication/receive.rs",
+  "src/node/replication/snapshot/receive/mod.rs",
+]
+reason = "The election timeout resets on an election step or on accepted leader traffic."
+
+[[ratchet]]
+rule = "rust.file-size"
+target = "src/lib.rs"
+reason = "Pre-adoption module facade holding implementation; shrink toward the 100-line target as items move behind named modules."
+
+[[ratchet]]
+rule = "rust.file-size"
+target = "src/node/tests/pre_vote.rs"
+reason = "Pre-adoption scenario-suite size held as shrink-only debt; split by scenario toward the 400-line target."
+
+[[ratchet]]
+rule = "rust.file-size"
+target = "src/node/tests/replication/follower.rs"
+reason = "Pre-adoption scenario-suite size held as shrink-only debt; split by scenario toward the 400-line target."
+
+[[ratchet]]
+rule = "rust.file-size"
+target = "tests/properties.rs"
+reason = "Pre-adoption scenario-suite size held as shrink-only debt; split by scenario toward the 400-line target."
