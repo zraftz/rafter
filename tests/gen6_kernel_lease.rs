@@ -1,23 +1,24 @@
-//! Read barriers during and after a leadership transfer, including with the
-//! legacy lease option requested.
+//! Read barriers across delayed pre-votes and leadership transfers, including
+//! with the legacy lease option requested.
 
 use std::collections::BTreeMap;
 
-use rafter::{Input, LogIndex, Message, Node, NodeConfig, NodeId, Output, ReadId, Role};
+use rafter::{
+    BootstrapLogEntry, BootstrapState, Input, LogIndex, Message, Node, NodeConfig, NodeId, Output,
+    ReadId, Role,
+};
 
 const ELECTION_TIMEOUT_TICKS: u64 = 8;
 
-fn configured_node(id: u64, peers: &[u64], lease_reads: bool) -> Node {
-    Node::new(
-        NodeConfig::new(
-            NodeId(id),
-            peers.iter().copied().map(NodeId).collect(),
-            ELECTION_TIMEOUT_TICKS,
-        )
-        .expect("valid config")
-        .with_election_jitter_ticks(0)
-        .with_lease_reads(lease_reads),
+fn config(id: u64, peers: &[u64], lease_reads: bool) -> NodeConfig {
+    NodeConfig::new(
+        NodeId(id),
+        peers.iter().copied().map(NodeId).collect(),
+        ELECTION_TIMEOUT_TICKS,
     )
+    .expect("valid config")
+    .with_election_jitter_ticks(0)
+    .with_lease_reads(lease_reads)
 }
 
 type Wire = (u64, u64, Message);
@@ -32,6 +33,13 @@ fn sends(from: u64, outputs: Vec<Output>) -> Vec<Wire> {
         .collect()
 }
 
+fn send_to(from: u64, to: u64, outputs: Vec<Output>) -> Wire {
+    sends(from, outputs)
+        .into_iter()
+        .find(|(_, recipient, _)| *recipient == to)
+        .expect("expected a message to the recipient")
+}
+
 struct Net {
     nodes: BTreeMap<u64, Node>,
     /// Messages the asynchronous network is still carrying.
@@ -43,9 +51,9 @@ struct Net {
 impl Net {
     fn with_lease_reads(lease_reads: bool) -> Self {
         let mut nodes = BTreeMap::new();
-        nodes.insert(1, configured_node(1, &[2, 3], lease_reads));
-        nodes.insert(2, configured_node(2, &[1, 3], lease_reads));
-        nodes.insert(3, configured_node(3, &[1, 2], lease_reads));
+        nodes.insert(1, Node::new(config(1, &[2, 3], lease_reads)));
+        nodes.insert(2, Node::new(config(2, &[1, 3], lease_reads)));
+        nodes.insert(3, Node::new(config(3, &[1, 2], lease_reads)));
         Self {
             nodes,
             held: Vec::new(),
@@ -65,10 +73,19 @@ impl Net {
         outputs
     }
 
-    /// Steps one node without routing its sends: used once node 1 is cut off
-    /// from the rest of the cluster.
+    /// Steps a node without routing its sends so a test can control delivery.
     fn step_local(&mut self, id: u64, input: Input) -> Vec<Output> {
         self.node(id).step(input)
+    }
+
+    fn transmit(&mut self, (from, to, message): Wire) -> Vec<Output> {
+        self.step_local(
+            to,
+            Input::Message {
+                from: NodeId(from),
+                message,
+            },
+        )
     }
 
     fn pump(&mut self, mut queue: Vec<Wire>) {
@@ -87,10 +104,7 @@ impl Net {
                     self.held.push((from, to, message));
                     continue;
                 }
-                let outputs = self.node(to).step(Input::Message {
-                    from: NodeId(from),
-                    message,
-                });
+                let outputs = self.transmit((from, to, message));
                 next.extend(sends(to, outputs));
             }
             queue = next;
@@ -122,6 +136,96 @@ fn healthy_leader(request_lease: bool) -> Net {
     );
     assert_eq!(net.node(1).commit_index(), LogIndex(2));
     net
+}
+
+#[test]
+fn a_delayed_pre_vote_cannot_make_the_former_leader_grant_a_stale_read() {
+    check_delayed_pre_vote_read(false);
+}
+
+#[test]
+fn a_restarted_voter_does_not_restore_the_former_leaders_read_lease() {
+    check_delayed_pre_vote_read(true);
+}
+
+fn check_delayed_pre_vote_read(restart_voter: bool) {
+    let mut net = healthy_leader(true);
+
+    // Advance all three clocks together. Drop traffic until both followers
+    // poll for a new term, keeping the leader's last heartbeat to node 3.
+    for _ in 1..ELECTION_TIMEOUT_TICKS {
+        for id in [1, 2, 3] {
+            let _ = net.step_local(id, Input::Tick);
+        }
+    }
+    let heartbeat = send_to(1, 3, net.step_local(1, Input::Tick));
+    let pre_vote = send_to(2, 3, net.step_local(2, Input::Tick));
+    let _ = net.step_local(3, Input::Tick);
+    assert_eq!(net.node(2).role(), Role::PreCandidate);
+    assert_eq!(net.node(3).role(), Role::PreCandidate);
+
+    let delayed_grant = send_to(3, 2, net.transmit(pre_vote));
+    assert!(matches!(
+        &delayed_grant.2,
+        Message::PreVoteResponse(response) if response.vote_granted
+    ));
+
+    // Node 3 accepts the old leader again and acknowledges its heartbeat
+    // before the earlier pre-vote grant reaches node 2.
+    net.pump(vec![heartbeat]);
+    assert_eq!(net.node(3).leader_hint(), Some(NodeId(1)));
+    assert_eq!(net.node(1).role(), Role::Leader);
+
+    if restart_voter {
+        // Preserve the acknowledging voter's term, vote, and log across its
+        // restart. The delayed grant is still in flight.
+        let voter = net.node(3);
+        let bootstrap = BootstrapState {
+            current_term: voter.current_term(),
+            voted_for: voter.voted_for(),
+            commit_index: voter.commit_index(),
+            committed_configuration: None,
+            snapshot: None,
+            log: (1..)
+                .zip(voter.log_entries_from(LogIndex(1)))
+                .map(|(index, entry)| BootstrapLogEntry {
+                    index: LogIndex(index),
+                    term: entry.term,
+                    kind: entry.kind,
+                })
+                .collect(),
+        };
+        *voter = Node::from_bootstrap(config(3, &[1, 2], true), bootstrap)
+            .expect("voter restarts from its durable state");
+        assert_eq!(voter.leader_hint(), None);
+    }
+
+    net.isolated.push(1);
+    net.pump(vec![delayed_grant]);
+    assert_eq!(net.node(2).role(), Role::Leader);
+    let _ = net.step(
+        2,
+        Input::ClientProposal {
+            payload: b"v2".to_vec(),
+        },
+    );
+    assert_eq!(net.node(2).commit_index(), LogIndex(4));
+    assert_eq!(net.node(1).commit_index(), LogIndex(2));
+    assert_eq!(net.node(1).role(), Role::Leader);
+
+    let outputs = net.step_local(
+        1,
+        Input::ReadIndex {
+            read_id: ReadId(42),
+        },
+    );
+    assert!(
+        !outputs
+            .iter()
+            .any(|output| matches!(output, Output::ReadIndexGranted { .. })),
+        "the former leader granted a stale read: {outputs:?}"
+    );
+    assert_eq!(net.node(1).pending_read_count(), 1);
 }
 
 /// The default read path also waits for a fresh quorum after transfer expiry.
@@ -236,10 +340,7 @@ fn requesting_lease_reads_still_requires_quorum_after_transfer_expiry() {
         )),
         "the barrier starts a fresh quorum round: {outputs:?}"
     );
-    // With both followers reachable the round trip completes inside the pump,
-    // so this read is answered by quorum evidence. The
-    // grant is emitted on node 1's response step, which `pump` consumes, so
-    // the observable form is that nothing is left pending.
+    // The pump consumes the grant when it routes the quorum response.
     assert_eq!(
         net.node(1).pending_read_count(),
         0,
@@ -270,8 +371,7 @@ fn requesting_lease_reads_still_requires_quorum_after_transfer_expiry() {
         net.node(2).current_term()
     );
 
-    // Node 1 still believes it is leader and still has no transfer record. A
-    // linearizable read here must not be served.
+    // The former leader still believes it leads and has no transfer record.
     assert_eq!(net.node(1).role(), Role::Leader);
     assert!(!net.node(1).read_lease_active());
     let outputs = net.step_local(
