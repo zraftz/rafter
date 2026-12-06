@@ -15,6 +15,7 @@ fn configured_node(id: u64, peers: &[u64], lease_reads: bool) -> Node {
             ELECTION_TIMEOUT_TICKS,
         )
         .expect("valid config")
+        .with_election_jitter_ticks(0)
         .with_lease_reads(lease_reads),
     )
 }

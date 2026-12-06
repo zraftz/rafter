@@ -12,8 +12,10 @@ pub(super) struct Scenario {
 }
 
 pub(super) fn config(id: u64, peers: &[u64]) -> NodeConfig {
-    // Default pre-vote and check-quorum remain enabled; lease reads stay off.
-    NodeConfig::new(NodeId(id), peers.iter().copied().map(NodeId).collect(), 10).unwrap()
+    // The replay uses fixed timeouts so each checkpoint has a known tick.
+    NodeConfig::new(NodeId(id), peers.iter().copied().map(NodeId).collect(), 10)
+        .expect("walkthrough config is valid")
+        .with_election_jitter_ticks(0)
 }
 
 pub(super) fn message(from: u64, message: Message) -> Input {

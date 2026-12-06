@@ -1,26 +1,33 @@
 //! Election-round state owned by the local node.
 //!
-//! This state is entirely volatile. It tracks the local election timer and the
+//! This state is entirely volatile. It tracks local election timing and the
 //! vote or pre-vote grants collected by this node while campaigning. Durable
 //! term and vote ownership remain in [`PersistentState`](super::PersistentState).
 
 use std::collections::BTreeSet;
 
-use crate::NodeId;
+use crate::{NodeId, Term};
 
 /// Volatile timer and grant sets for election and pre-vote rounds.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub(in crate::node) struct ElectionState {
     elapsed: u64,
+    timeout_attempt: u64,
     votes: BTreeSet<NodeId>,
     pre_votes: BTreeSet<NodeId>,
 }
 
 impl ElectionState {
-    /// Advances the local election timer, saturating at the integer limit.
-    pub(in crate::node) fn advance_timeout(&mut self) -> u64 {
+    /// Advances the timer and schedules a new draw when a jittered timeout expires.
+    pub(in crate::node) fn advance_timeout(&mut self, timeout: u64, jittered: bool) -> bool {
         self.elapsed = self.elapsed.saturating_add(1);
-        self.elapsed
+        if self.elapsed < timeout {
+            return false;
+        }
+        if jittered {
+            self.timeout_attempt = self.timeout_attempt.wrapping_add(1);
+        }
+        true
     }
 
     /// Returns the ticks since the last accepted authority or round reset.
@@ -28,7 +35,19 @@ impl ElectionState {
         self.elapsed
     }
 
-    /// Restarts the election timeout without changing collected grants.
+    /// Deterministically mixes the node, term, and attempt before range reduction.
+    pub(in crate::node) fn jitter_sample(&self, node: NodeId, term: Term) -> u64 {
+        let term = term.0.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let attempt = self.timeout_attempt.wrapping_mul(0xd1b5_4a32_d192_ed03);
+        let mut seed = node.0 ^ term ^ attempt;
+        // The SplitMix64 finalizer mixes high bits into the low bits that
+        // small power-of-two ranges select.
+        seed = (seed ^ (seed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        seed = (seed ^ (seed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        seed ^ (seed >> 31)
+    }
+
+    /// Restarts the election timeout without changing the draw or collected grants.
     pub(in crate::node) fn reset_timeout(&mut self) {
         self.elapsed = 0;
     }

@@ -7,6 +7,7 @@ fn node_starts_election_after_timeout() {
     let mut node = Node::new(
         NodeConfig::new(NodeId(1), vec![NodeId(2), NodeId(3)], 3)
             .expect("test Raft node config is valid")
+            .with_election_jitter_ticks(0)
             .with_pre_vote(false),
     );
 
@@ -65,6 +66,7 @@ fn single_voter_leadership_noop_is_broadcast_to_learners() {
     let mut node = Node::from_bootstrap(
         NodeConfig::new(NodeId(1), vec![NodeId(2)], 1)
             .expect("single voter plus learner config is valid")
+            .with_election_jitter_ticks(0)
             .with_pre_vote(false),
         BootstrapState {
             current_term: Term(1),

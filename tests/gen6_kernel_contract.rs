@@ -15,6 +15,7 @@ fn minimal_leader() -> Node {
         ELECTION_TIMEOUT_TICKS,
     )
     .expect("valid config")
+    .with_election_jitter_ticks(0)
     .with_pre_vote(false)
     .with_check_quorum(false);
     let mut node = Node::new(config);
@@ -41,6 +42,7 @@ fn leader_with_lease_requested() -> Node {
         ELECTION_TIMEOUT_TICKS,
     )
     .expect("valid config")
+    .with_election_jitter_ticks(0)
     .with_lease_reads(true);
     let mut node = Node::new(config);
     for _ in 0..ELECTION_TIMEOUT_TICKS {

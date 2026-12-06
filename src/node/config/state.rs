@@ -17,6 +17,8 @@ impl NodeConfig {
     /// election timeout. A one-tick timeout remains useful for controlled tests,
     /// but makes check-quorum ineffective because a leader has no tick on
     /// which to refresh quorum evidence before the window closes.
+    /// Groups with multiple static voters add up to one base timeout of
+    /// deterministic jitter by default.
     ///
     /// ```
     /// use rafter::{NodeConfig, NodeConfigError, NodeId};
@@ -104,6 +106,11 @@ impl NodeConfig {
         static_membership: MembershipConfig,
         election_timeout_ticks: u64,
     ) -> Self {
+        let election_jitter_ticks = if static_voters.len() > 1 {
+            election_timeout_ticks
+        } else {
+            0
+        };
         Self {
             id,
             peers,
@@ -111,7 +118,7 @@ impl NodeConfig {
             static_membership,
 
             election_timeout_ticks,
-            election_jitter_ticks: 0,
+            election_jitter_ticks,
             requested_heartbeat_interval_ticks: DEFAULT_HEARTBEAT_INTERVAL_TICKS,
 
             max_append_entries_bytes: DEFAULT_MAX_APPEND_ENTRIES_BYTES,

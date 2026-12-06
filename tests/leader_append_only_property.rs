@@ -14,6 +14,7 @@ use rafter::{
 fn elected_leader() -> Node {
     let config = NodeConfig::new(NodeId(1), vec![NodeId(2), NodeId(3)], 3)
         .expect("property leader config is valid")
+        .with_election_jitter_ticks(0)
         .with_pre_vote(false)
         .with_check_quorum(false);
     let mut node = Node::new(config);

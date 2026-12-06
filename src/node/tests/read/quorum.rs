@@ -22,6 +22,7 @@ fn one_tick_timeout_normalizes_check_quorum_before_leader_tick() {
     let mut leader = Node::new(
         NodeConfig::new(NodeId(1), vec![NodeId(2), NodeId(3)], 1)
             .expect("one-tick timeout remains valid")
+            .with_election_jitter_ticks(0)
             .with_pre_vote(false),
     );
 

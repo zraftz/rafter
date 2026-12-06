@@ -19,6 +19,7 @@ fn node(id: u64, peers: &[u64]) -> Node {
             TEST_ELECTION_TIMEOUT_TICKS,
         )
         .expect("test node config is valid")
+        .with_election_jitter_ticks(0)
         .with_pre_vote(false),
     )
 }

@@ -380,15 +380,15 @@ fn follower_append_response(node: &Node, success: bool) -> Input {
 
 /// Bootstraps a term-1 log, elects the node directly (minimal-protocol
 /// posture), and includes the term-2 leadership no-op that election appends.
-/// It then walks follower 2's probe cursor back to index one with rejections
-/// (the kernel walks one index per rejection round trip) before confirming
-/// Replicate mode with a success acknowledgement at match zero. That single
-/// acknowledgement step fills the in-flight window; the window bounds are
-/// opened wide, so the returned frames are exactly the kernel's batching of
-/// the full pending suffix under `budget`.
+///
+/// Unhinted rejections move follower 2's probe back to index one. An
+/// acknowledgement at match zero confirms Replicate mode and fills the
+/// in-flight window. With the window bounds open, the returned frames
+/// show the kernel's batching of the full pending suffix under `budget`.
 fn window_fill_frames(specs: &[EntrySpec], budget: usize) -> Vec<AppendEntries> {
     let config = NodeConfig::new(NodeId(1), vec![NodeId(2), NodeId(3)], 3)
         .expect("static test config is valid")
+        .with_election_jitter_ticks(0)
         .with_pre_vote(false)
         .with_check_quorum(false)
         .with_max_append_entries_bytes(budget)

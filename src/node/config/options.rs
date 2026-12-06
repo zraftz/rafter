@@ -86,11 +86,11 @@ impl NodeConfig {
         self
     }
 
-    /// Spreads election timeouts deterministically over `0..=jitter` ticks.
+    /// Sets the maximum extra ticks added to an election timeout.
     ///
-    /// The offset is derived from node ID and current term, so symmetric
-    /// candidates stop splitting votes while deterministic replays remain
-    /// exact.
+    /// The offset spreads candidates across `0..=jitter` using the node ID,
+    /// term, and local timeout attempt. Identical executions replay the
+    /// same draws. Pass zero for a fixed election schedule.
     #[must_use]
     pub fn with_election_jitter_ticks(mut self, jitter: u64) -> Self {
         self.election_jitter_ticks = jitter;

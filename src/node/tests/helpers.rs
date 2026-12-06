@@ -6,7 +6,8 @@ use crate::{PreVoteResponse, RequestVoteResponse};
 pub(super) fn node(id: u64, peers: &[u64]) -> Node {
     Node::new(
         NodeConfig::new(NodeId(id), peers.iter().copied().map(NodeId).collect(), 3)
-            .expect("test Raft node config is valid"),
+            .expect("test Raft node config is valid")
+            .with_election_jitter_ticks(0),
     )
 }
 
@@ -15,9 +16,14 @@ pub(super) fn node(id: u64, peers: &[u64]) -> Node {
 /// (default posture) requires one; minimal-protocol configurations campaign
 /// directly. Returns the vote-request outputs.
 pub(super) fn campaign(node: &mut Node) -> Vec<Output> {
-    assert!(node.step(Input::Tick).is_empty());
-    assert!(node.step(Input::Tick).is_empty());
-    let mut vote_requests = node.step(Input::Tick);
+    let tick_limit = node
+        .config
+        .election_timeout_ticks()
+        .saturating_add(node.config.election_jitter_ticks());
+    let mut vote_requests = (0..tick_limit)
+        .map(|_| node.step(Input::Tick))
+        .find(|outputs| !outputs.is_empty())
+        .expect("a voter campaigns by its maximum election timeout");
 
     if node.role() == Role::PreCandidate {
         let proposed_term = vote_requests

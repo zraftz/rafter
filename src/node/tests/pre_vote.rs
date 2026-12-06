@@ -351,11 +351,11 @@ fn pre_vote_disabled_timeout_still_starts_real_election() {
     let mut node = Node::new(
         NodeConfig::new(NodeId(1), vec![NodeId(2), NodeId(3)], 3)
             .expect("test Raft node config is valid")
+            .with_election_jitter_ticks(0)
             .with_pre_vote(false),
     );
 
     let outputs = tick_to_timeout(&mut node);
-
     assert_eq!(node.role(), Role::Candidate);
     assert_eq!(node.current_term(), Term(1));
     assert!(outputs.iter().all(|output| matches!(

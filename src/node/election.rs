@@ -25,7 +25,11 @@ impl Node {
             return self.broadcast_append_entries();
         }
 
-        if self.election.advance_timeout() < self.effective_election_timeout() {
+        let timeout = self.effective_election_timeout();
+        if !self
+            .election
+            .advance_timeout(timeout, self.config.election_jitter_ticks() != 0)
+        {
             return Vec::new();
         }
 
@@ -269,30 +273,16 @@ impl Node {
         Vec::new()
     }
 
-    /// Base timeout plus this term's deterministic jitter offset. The
-    /// offset mixes (node id, current term) so ties break differently each
-    /// term without any source of nondeterminism.
+    /// Base timeout plus a deterministic offset for this campaign attempt.
     fn effective_election_timeout(&self) -> u64 {
-        const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-        const FNV_PRIME: u64 = 0x0100_0000_01b3;
-
         let base = self.config.election_timeout_ticks();
         let jitter = self.config.election_jitter_ticks();
         if jitter == 0 {
             return base;
         }
-        let mut hash = FNV_OFFSET_BASIS;
-        for value in [self.id().0, self.current_term().0] {
-            for byte in value.to_be_bytes() {
-                hash ^= u64::from(byte);
-                hash = hash.wrapping_mul(FNV_PRIME);
-            }
-        }
-        let offset = if jitter == u64::MAX {
-            hash
-        } else {
-            hash % (jitter + 1)
-        };
+
+        let sample = self.election.jitter_sample(self.id(), self.current_term());
+        let offset = jitter.checked_add(1).map_or(sample, |width| sample % width);
         base.saturating_add(offset)
     }
 }

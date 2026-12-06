@@ -22,7 +22,7 @@
 //! use rafter::{Input, Message, Node, NodeConfig, NodeId, Output, PreVoteResponse, Role, Term};
 //!
 //! let config = NodeConfig::new(NodeId(1), vec![NodeId(2), NodeId(3)], 3)
-//!     .expect("valid raft config");
+//!     .expect("valid raft config").with_election_jitter_ticks(0);
 //! let mut node = Node::new(config);
 //! assert_eq!(node.role(), Role::Follower);
 //!
