@@ -93,7 +93,7 @@ impl NodeConfig {
     /// same draws. Pass zero for a fixed election schedule.
     #[must_use]
     pub fn with_election_jitter_ticks(mut self, jitter: u64) -> Self {
-        self.election_jitter_ticks = jitter;
+        self.election_jitter_ticks = Some(jitter);
         self
     }
 
@@ -179,10 +179,22 @@ impl NodeConfig {
         self.election_timeout_ticks / 2
     }
 
-    /// Returns the deterministic election jitter range.
+    /// Returns the maximum deterministic election jitter in ticks.
+    ///
+    /// With the default setting, this is the base timeout. A stable
+    /// single-voter membership uses zero jitter unless explicitly overridden.
     #[must_use]
     pub fn election_jitter_ticks(&self) -> u64 {
+        self.election_jitter_ticks_for(false)
+    }
+
+    pub(in crate::node) fn election_jitter_ticks_for(&self, stable_single_voter: bool) -> u64 {
         self.election_jitter_ticks
+            .unwrap_or(if stable_single_voter {
+                0
+            } else {
+                self.election_timeout_ticks
+            })
     }
 
     /// Returns the static voter IDs.

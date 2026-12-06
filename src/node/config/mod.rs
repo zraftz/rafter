@@ -55,7 +55,7 @@ pub struct NodeConfig {
     static_membership: MembershipConfig,
 
     election_timeout_ticks: u64,
-    election_jitter_ticks: u64,
+    election_jitter_ticks: Option<u64>,
     requested_heartbeat_interval_ticks: u64,
 
     max_append_entries_bytes: usize,

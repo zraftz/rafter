@@ -25,11 +25,11 @@ impl Node {
             return self.broadcast_append_entries();
         }
 
-        let timeout = self.effective_election_timeout();
-        if !self
-            .election
-            .advance_timeout(timeout, self.config.election_jitter_ticks() != 0)
-        {
+        let jitter = self
+            .config
+            .election_jitter_ticks_for(self.has_stable_single_voter());
+        let timeout = self.effective_election_timeout(jitter);
+        if !self.election.advance_timeout(timeout, jitter != 0) {
             return Vec::new();
         }
 
@@ -274,9 +274,8 @@ impl Node {
     }
 
     /// Base timeout plus a deterministic offset for this campaign attempt.
-    fn effective_election_timeout(&self) -> u64 {
+    fn effective_election_timeout(&self, jitter: u64) -> u64 {
         let base = self.config.election_timeout_ticks();
-        let jitter = self.config.election_jitter_ticks();
         if jitter == 0 {
             return base;
         }

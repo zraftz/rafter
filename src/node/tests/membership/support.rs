@@ -96,7 +96,8 @@ pub(super) fn node_with_configuration(
 ) -> Node {
     Node::from_bootstrap(
         NodeConfig::new(NodeId(id), peers.iter().copied().map(NodeId).collect(), 3)
-            .expect("test Raft node config is valid"),
+            .expect("test Raft node config is valid")
+            .with_election_jitter_ticks(0),
         BootstrapState {
             current_term: Term(1),
             voted_for: None,

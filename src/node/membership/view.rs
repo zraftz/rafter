@@ -24,6 +24,21 @@ impl Node {
         )
     }
 
+    pub(in crate::node) fn has_stable_single_voter(&self) -> bool {
+        match self
+            .derived
+            .configuration
+            .effective_entry(&self.persistent.log)
+        {
+            Some(ConfigurationEntry::Stable { membership, .. }) => membership.voters().len() == 1,
+            Some(ConfigurationEntry::Joint { .. }) => false,
+            None => matches!(
+                self.effective_base_membership_ref(),
+                MembershipConfig::Stable(membership) if membership.voters().len() == 1
+            ),
+        }
+    }
+
     pub(super) fn effective_base_membership_ref(&self) -> &MembershipConfig {
         self.persistent
             .snapshot
