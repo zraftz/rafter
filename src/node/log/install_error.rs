@@ -19,10 +19,8 @@ use super::super::Node;
 /// Every variant is a refusal: the node is exactly as it was before the call,
 /// nothing was compacted, and no output was emitted.
 ///
-/// This enum is `#[non_exhaustive]`. It was exhaustive when a local install was
-/// closed over one precondition; it is closed over seven, and the set is the
-/// list of facts a descriptor asserts that the local node can check for itself
-/// — which grows as the descriptor carries more.
+/// This enum is `#[non_exhaustive]` because the snapshot descriptor can gain
+/// preconditions.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum LocalSnapshotInstallError {
@@ -120,6 +118,12 @@ pub enum LocalSnapshotInstallError {
         /// Membership this node derives at the boundary.
         membership: Box<MembershipConfig>,
     },
+    /// The descriptor omits the committed configuration required to recover
+    /// the membership or configuration identity at the boundary.
+    MissingCommittedConfiguration {
+        /// Boundary proposed by the caller.
+        snapshot_index: LogIndex,
+    },
 }
 
 impl fmt::Display for LocalSnapshotInstallError {
@@ -185,6 +189,10 @@ impl fmt::Display for LocalSnapshotInstallError {
             } => write!(
                 formatter,
                 "local snapshot boundary {snapshot_index} names writer {writer_id}, which is not a replica of the boundary membership {membership:?}"
+            ),
+            Self::MissingCommittedConfiguration { snapshot_index } => write!(
+                formatter,
+                "local snapshot boundary {snapshot_index} requires committed configuration metadata"
             ),
         }
     }

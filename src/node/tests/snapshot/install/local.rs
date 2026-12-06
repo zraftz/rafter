@@ -294,9 +294,8 @@ fn local_snapshot_with_foreign_committed_membership_is_refused() {
     );
 }
 
-/// A descriptor carrying no committed configuration is accepted, and the node
-/// keeps deriving that state locally rather than having the kernel rewrite the
-/// caller's descriptor.
+/// The local node can recover startup membership without explicit metadata
+/// while the boundary has no committed configuration identity.
 #[test]
 fn local_snapshot_without_committed_configuration_derives_it_locally() {
     let mut node = applied_node(10, 1);

@@ -84,6 +84,8 @@ impl Node {
     ///    matches what this node derives at the boundary.
     /// 6. The descriptor's **author is a replica** — voter or learner — of the
     ///    membership at the boundary.
+    /// 7. The descriptor records the boundary configuration whenever there is
+    ///    a committed configuration identity or the roster differs from startup.
     ///
     /// Rule 3 subsumes rule 2, because the dispatch cursor never exceeds the
     /// commit index. They stay separate errors because they are separate
@@ -113,13 +115,10 @@ impl Node {
     /// cannot be rewritten under it, and a boundary strictly *below* the
     /// installed one is refused — that one would rewind the compacted prefix.
     ///
-    /// A descriptor with **no** committed configuration is accepted, and this
-    /// node keeps deriving that state locally. The kernel does not synthesize
-    /// the missing copy into the caller's descriptor: the descriptor is what a
-    /// caller persists and streams, and rewriting it here would put this node's
-    /// installed metadata out of step with the bytes stored under it. A
-    /// composition that owns the snapshot store should fill the field in before
-    /// calling — `rafter-runtime`'s compaction API does exactly that.
+    /// When the boundary has only startup membership and no configuration
+    /// identity, the descriptor may omit the committed configuration. Otherwise
+    /// the embedder must attach it before persisting the descriptor, because
+    /// snapshot transfer identity depends on this metadata.
     ///
     /// Within the contract the dispatch cursor and commit index are already at or
     /// above the boundary, so neither moves; the log suffix above the boundary
@@ -221,17 +220,22 @@ impl Node {
             }
         }
 
-        // Last, and against the *derived* membership: rule 5 has already proven
-        // any declared copy equal to it, and a descriptor that declares none is
-        // still judged against the boundary the runtime would have stamped in.
-        // A membership disagreement is the more fundamental mistake, so it is
-        // reported first.
+        // The author must belong to the derived boundary roster even when
+        // the descriptor omits it.
         let writer_id = snapshot.metadata.writer_id;
         if !boundary_membership.contains_replica(writer_id) {
             return Err(LocalSnapshotInstallError::WriterNotBoundaryReplica {
                 snapshot_index,
                 writer_id,
                 membership: Box::new(boundary_membership),
+            });
+        }
+        if snapshot.metadata.committed_configuration.is_none()
+            && (committed_configuration.is_some()
+                || &boundary_membership != self.config.static_membership_ref())
+        {
+            return Err(LocalSnapshotInstallError::MissingCommittedConfiguration {
+                snapshot_index,
             });
         }
         Ok(committed_configuration)

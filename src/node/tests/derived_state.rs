@@ -143,8 +143,17 @@ fn derived_state_is_valid_after_snapshot_install() {
     // compacted away.
     let _ = follower.drain_committed_outputs();
 
+    let boundary = LogIndex(2);
+    let mut snapshot = snapshot_descriptor(2, 2, 3);
+    snapshot.metadata =
+        snapshot
+            .metadata
+            .with_committed_configuration(crate::SnapshotCommittedConfiguration::new(
+                follower.committed_configuration_state_at(boundary),
+                follower.membership_at_index(boundary),
+            ));
     follower
-        .install_local_snapshot(snapshot_descriptor(2, 2, 3))
+        .install_local_snapshot(snapshot)
         .expect("a boundary at or below the applied index installs");
 
     follower
