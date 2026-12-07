@@ -48,4 +48,8 @@ A publishing workflow in this repository can call qualification with those
 SHAs and make its publishing job depend on the result. The starter, runtime,
 application, and transport revisions are pinned and shared by both builds.
 
+The [supported release contract](releases/README.md) pins both stacks, runs planned maintenance
+alongside failover qualification, and retains the tested binaries and replica fixtures. The
+publishing workflow requires that qualification before opening or updating a release draft.
+
 [Apache-2.0 license](LICENSE)
