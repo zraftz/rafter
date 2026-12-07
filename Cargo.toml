@@ -8,6 +8,7 @@ description = "Deterministic, sans-I/O Raft protocol kernel."
 
 [dev-dependencies]
 proptest = "1"
+rafter-invariant-test = { git = "https://github.com/zraftz/rafter-qualification.git", rev = "1cec9edb4272bb49aeb7401aa2640576606754ee" }
 
 [lints.rust]
 unsafe_code = "forbid"

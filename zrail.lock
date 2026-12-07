@@ -2,12 +2,12 @@
 schema = 3
 semantics = 6
 producer = "0.0.3-rc.8"
-contract_sha256 = "7e846e1211de64a0cc9923e995677b5d804143d1d90721359b3ddd0778f9e593"
+contract_sha256 = "12f1e5c9f90dfd1f4b4a4294ef17df3dfb56f9591421cd193c9961b857ce088f"
 
 [analysis]
-inventory_sha256 = "6485fe5d3de1490db89be4ac0572bff2e7f8ca9d3b49ba236ccdf089f1af3bbc"
+inventory_sha256 = "920062a44bb18d62726ea8b2567aa317c4505db71c016835f664319da484e8b1"
 exclusions_sha256 = "558ec057ec16458b06b14492225f2c7fc82945aacba1d6ebd42f6bd7290a43d9"
-cargo_lock_sha256 = "1d8403d2ea0b09f4e1e0ac3dba84e4fb81213e325c453ef1101f7f39900eac0a"
+cargo_lock_sha256 = "f50737acd41903feb701d94dd037c7b4b17daabd882c3c9d4ed70a79c05dddd1"
 cargo_features_sha256 = "f3e7619d82851ea8f7682d55b7bf520733f610f2ff7f45d6e71e8293ffbece37"
 feature_worlds_sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 feature_worlds = 0
@@ -16,15 +16,15 @@ targets = 7
 physical_rust_files = 200
 base_source_contexts = 294
 derived_source_contexts = 0
-source_facts = 69612
-projection_queries = 431973
+source_facts = 71738
+projection_queries = 440464
 projected_facts = 5
 unresolved_bindings = 0
 analyzer_semantics = 6
 
 [[analysis.contract_source]]
 path = "zrail.toml"
-sha256 = "660fe374ce159bd804c669b6258c1414548403fcf75547a52ab28240f4a9511f"
+sha256 = "7df79aca7b86dc74cc85cfa9b20ce8486e9e84104934aa7d644498ae53ef293a"
 
 [[package]]
 name = "rafter"
@@ -41,6 +41,20 @@ default_features = true
 [package.dependency.source]
 kind = "registry"
 requirement = "1"
+
+[[package.dependency]]
+alias = "rafter-invariant-test"
+name = "rafter-invariant-test"
+crate_root = "rafter_invariant_test"
+kind = "development"
+scope = "external"
+optional = false
+default_features = true
+
+[package.dependency.source]
+kind = "git"
+repository = "https://github.com/zraftz/rafter-qualification.git"
+rev = "1cec9edb4272bb49aeb7401aa2640576606754ee"
 
 [[macro_source]]
 allowance = "proptest::prelude::prop_assert_eq"
@@ -62,6 +76,36 @@ package = "proptest"
 version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4b45fcc2344c680f5025fe57779faef368840d0bd1f42f216291f0dc4ace4744"
+
+[[macro_source]]
+allowance = "rafter_invariant_test::detector_test"
+package = "rafter-invariant-test"
+version = "0.0.1"
+source = "git+https://github.com/zraftz/rafter-qualification.git?rev=1cec9edb4272bb49aeb7401aa2640576606754ee#1cec9edb4272bb49aeb7401aa2640576606754ee"
+
+[[macro_source]]
+allowance = "rafter_invariant_test::oracle_assert"
+package = "rafter-invariant-test"
+version = "0.0.1"
+source = "git+https://github.com/zraftz/rafter-qualification.git?rev=1cec9edb4272bb49aeb7401aa2640576606754ee#1cec9edb4272bb49aeb7401aa2640576606754ee"
+
+[[macro_source]]
+allowance = "rafter_invariant_test::oracle_assert_eq"
+package = "rafter-invariant-test"
+version = "0.0.1"
+source = "git+https://github.com/zraftz/rafter-qualification.git?rev=1cec9edb4272bb49aeb7401aa2640576606754ee#1cec9edb4272bb49aeb7401aa2640576606754ee"
+
+[[macro_source]]
+allowance = "rafter_invariant_test::oracle_expect_err"
+package = "rafter-invariant-test"
+version = "0.0.1"
+source = "git+https://github.com/zraftz/rafter-qualification.git?rev=1cec9edb4272bb49aeb7401aa2640576606754ee#1cec9edb4272bb49aeb7401aa2640576606754ee"
+
+[[macro_source]]
+allowance = "rafter_invariant_test::oracle_violation"
+package = "rafter-invariant-test"
+version = "0.0.1"
+source = "git+https://github.com/zraftz/rafter-qualification.git?rev=1cec9edb4272bb49aeb7401aa2640576606754ee#1cec9edb4272bb49aeb7401aa2640576606754ee"
 
 [[ratchet]]
 rule = "rust.file-size"

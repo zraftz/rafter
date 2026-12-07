@@ -1,6 +1,7 @@
 //! Serialization of configuration changes in the replicated log.
 
 use super::support::*;
+use rafter_invariant_test::{oracle_assert, oracle_assert_eq};
 
 #[test]
 fn local_configuration_proposal_waits_for_predecessor_commit() {
@@ -9,12 +10,12 @@ fn local_configuration_proposal_waits_for_predecessor_commit() {
         learner_id: NodeId(5),
     });
     let pending = leader.last_log_index();
-    assert!(pending > leader.commit_index());
+    oracle_assert!(pending > leader.commit_index());
     let rejected = leader.step(Input::AddLearner {
         learner_id: NodeId(6),
     });
-    assert_eq!(leader.last_log_index(), pending);
-    assert!(rejected.iter().any(|output| matches!(output,
+    oracle_assert_eq!(leader.last_log_index(), pending);
+    oracle_assert!(rejected.iter().any(|output| matches!(output,
         Output::RejectProposal {
             reason: ProposalRejection::Configuration(
                 ConfigurationProposalRejection::UncommittedConfiguration { index }
@@ -22,11 +23,11 @@ fn local_configuration_proposal_waits_for_predecessor_commit() {
         } if *index == pending
     )));
     let _ = acknowledge(&mut leader, NodeId(2), pending);
-    assert_eq!(leader.commit_index(), pending);
+    oracle_assert_eq!(leader.commit_index(), pending);
     let _ = leader.step(Input::AddLearner {
         learner_id: NodeId(6),
     });
-    assert_eq!(leader.last_log_index(), pending.next());
+    oracle_assert_eq!(leader.last_log_index(), pending.next());
 }
 
 #[test]

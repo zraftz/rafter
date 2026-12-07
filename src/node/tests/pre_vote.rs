@@ -1,5 +1,6 @@
 //! Pre-vote non-disruption, freshness, identity, and term behavior.
 
+use rafter_invariant_test::{oracle_assert, oracle_assert_eq};
 use std::collections::{BTreeMap, VecDeque};
 
 use super::helpers::node;
@@ -246,11 +247,10 @@ fn pre_vote_denied_within_election_timeout_of_leader_contact() {
 #[test]
 fn pre_vote_grant_is_not_persisted_and_does_not_set_voted_for() {
     let mut node = node(1, &[2, 3]);
-    assert!(node.step(Input::Tick).is_empty());
+    oracle_assert!(node.step(Input::Tick).is_empty());
     let elapsed_before = node.election.elapsed();
-
     let outputs = node.step(pre_vote_from(2, 1));
-    assert!(pre_vote_response_matches(
+    oracle_assert!(pre_vote_response_matches(
         &outputs,
         NodeId(2),
         Term(1),
@@ -260,20 +260,20 @@ fn pre_vote_grant_is_not_persisted_and_does_not_set_voted_for() {
     // Hard state {current_term, voted_for} is untouched, so the runtime never
     // persists anything for a pre-vote grant, and the granter's election
     // timer keeps running.
-    assert_eq!(node.current_term(), Term(0));
-    assert_eq!(node.voted_for(), None);
-    assert_eq!(node.election.elapsed(), elapsed_before);
+    oracle_assert_eq!(node.current_term(), Term(0));
+    oracle_assert_eq!(node.voted_for(), None);
+    oracle_assert_eq!(node.election.elapsed(), elapsed_before);
 
     // A second grant to a DIFFERENT candidate in the same proposed term is
     // allowed by design: pre-votes are non-binding polls.
     let outputs = node.step(pre_vote_from(3, 1));
-    assert!(pre_vote_response_matches(
+    oracle_assert!(pre_vote_response_matches(
         &outputs,
         NodeId(3),
         Term(1),
         true
     ));
-    assert_eq!(node.voted_for(), None);
+    oracle_assert_eq!(node.voted_for(), None);
 }
 
 #[test]

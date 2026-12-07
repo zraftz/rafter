@@ -2,6 +2,7 @@
 
 use super::support::*;
 use super::*;
+use rafter_invariant_test::{oracle_assert, oracle_assert_eq};
 
 #[test]
 fn follower_accepts_current_term_heartbeat() {
@@ -241,7 +242,6 @@ fn follower_rejects_append_that_would_truncate_committed_entry() {
     push_log_entry(&mut follower, Term(2), b"committed");
     follower.volatile.commit_index = LogIndex(1);
     follower.volatile.dispatched_index = LogIndex(1);
-
     let outputs = follower.step(Input::Message {
         from: NodeId(1),
         message: Message::AppendEntries(AppendEntries {
@@ -255,15 +255,15 @@ fn follower_rejects_append_that_would_truncate_committed_entry() {
         }),
     });
 
-    assert_eq!(follower.last_log_index(), LogIndex(1));
-    assert_eq!(
+    oracle_assert_eq!(follower.last_log_index(), LogIndex(1));
+    oracle_assert_eq!(
         follower
             .entry_at(LogIndex(1))
             .and_then(LogEntry::application_payload),
         Some(&b"committed"[..])
     );
-    assert_eq!(follower.commit_index(), LogIndex(1));
-    assert!(append_response_matches(
+    oracle_assert_eq!(follower.commit_index(), LogIndex(1));
+    oracle_assert!(append_response_matches(
         &outputs,
         NodeId(1),
         false,
@@ -373,7 +373,7 @@ fn a_probe_with_a_high_leader_commit_never_regresses_the_commit_index() {
             leader_commit: LogIndex(1),
         }),
     });
-    assert_eq!(follower.commit_index(), LogIndex(1));
+    oracle_assert_eq!(follower.commit_index(), LogIndex(1));
 
     // A probe walked back to prev = 0 with an empty batch, still carrying
     // the leader's real (higher) commit index. match_index for this frame
@@ -391,12 +391,12 @@ fn a_probe_with_a_high_leader_commit_never_regresses_the_commit_index() {
             leader_commit: LogIndex(3),
         }),
     });
-    assert_eq!(
+    oracle_assert_eq!(
         follower.commit_index(),
         LogIndex(1),
         "an empty probe never un-commits an already-committed index"
     );
-    assert!(!outputs.iter().any(|output| matches!(
+    oracle_assert!(!outputs.iter().any(|output| matches!(
         output,
         Output::Apply {
             index: LogIndex(0),
