@@ -1,0 +1,159 @@
+name: Rolling release qualification
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_sha:
+        description: Baseline Rafter commit SHA (defaults to the previous reachable release)
+        type: string
+        required: false
+      candidate_sha:
+        description: Candidate Rafter commit SHA (defaults to the selected ref)
+        type: string
+        required: false
+  workflow_call:
+    inputs:
+      baseline_sha:
+        type: string
+        required: false
+      candidate_sha:
+        type: string
+        required: true
+  push:
+    tags: ['v[0-9]*']
+  pull_request:
+    paths:
+      - .github/workflows/rolling-release.yml
+      - scripts/select-rolling-pair.py
+      - scripts/test-select-rolling-pair.py
+
+permissions:
+  contents: read
+
+jobs:
+  rolling:
+    name: Three-node rolling chaos
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.88.0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out Rafter and release history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: sources/rafter
+          persist-credentials: false
+
+      - name: Test release pair selection
+        working-directory: sources/rafter
+        run: python3 scripts/test-select-rolling-pair.py
+
+      - name: Select and record the exact commit pair
+        id: pair
+        working-directory: sources/rafter
+        env:
+          BASELINE_INPUT: ${{ inputs.baseline_sha }}
+          CANDIDATE: ${{ inputs.candidate_sha || github.sha }}
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && !inputs.candidate_sha && github.ref_name || '' }}
+        run: |
+          evidence="$RUNNER_TEMP/rolling-release"
+          mkdir -p "$evidence"
+          python3 scripts/select-rolling-pair.py \
+            --baseline "$BASELINE_INPUT" --candidate "$CANDIDATE" --tag "$RELEASE_TAG" \
+            | tee "$evidence/pair.txt" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the pinned starter harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: zraftz/rafter-starter
+          ref: 6f44d7024c9bf4417a9aada29a966920047d3231
+          path: starter
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
+      - name: Build both locked versions
+        id: build
+        env:
+          BASELINE: ${{ steps.pair.outputs.baseline }}
+          CANDIDATE: ${{ steps.pair.outputs.candidate }}
+        run: |
+          evidence="$RUNNER_TEMP/rolling-release"
+          python3 starter/scripts/build-rolling.py "$evidence/builds" \
+            --source-root "$GITHUB_WORKSPACE/sources" --fetch-missing \
+            --baseline-kernel "$BASELINE" --candidate-kernel "$CANDIDATE" \
+            --target-dir "$RUNNER_TEMP/rolling-target" 2>&1 | tee "$evidence/build.log"
+
+      - name: Roll forward and back with clean stops
+        id: clean
+        run: |
+          evidence="$RUNNER_TEMP/rolling-release"
+          python3 starter/scripts/rolling.py --build-dir "$evidence/builds" \
+            --run-dir "$evidence/clean" --base-port 27400
+
+      - name: Roll forward and back with SIGKILL
+        id: crash
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          evidence="$RUNNER_TEMP/rolling-release"
+          python3 starter/scripts/rolling.py --build-dir "$evidence/builds" \
+            --run-dir "$evidence/crash" --base-port 27420 --crash
+
+      - name: Summarize staged qualification
+        if: ${{ always() }}
+        env:
+          BASELINE: ${{ steps.pair.outputs.baseline }}
+          CANDIDATE: ${{ steps.pair.outputs.candidate }}
+          CLEAN_OUTCOME: ${{ steps.clean.outcome }}
+          CRASH_OUTCOME: ${{ steps.crash.outcome }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "rolling-release"
+          print("## Three-node rolling qualification\n")
+          print(f"Baseline: {os.environ['BASELINE'] or 'unresolved'}")
+          print(f"Candidate: {os.environ['CANDIDATE'] or 'unresolved'}\n")
+          print("| Mode | Result | Reads | Writes | Unknown writes | Max read gap | Max write gap | Captures |")
+          print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |")
+          for mode in ("clean", "crash"):
+              run = root / mode
+              report = run / "traffic-summary.json"
+              result = os.environ[f"{mode.upper()}_OUTCOME"] or "skipped"
+              captures = len(list(run.glob("diagnostics-*.json")))
+              if not report.is_file():
+                  print(f"| {mode} | {result} | — | — | — | — | — | {captures} |")
+                  continue
+              stats = json.loads(report.read_text())
+              print(
+                  f"| {mode} | {result} | {stats['reads']} | {stats['writes']} | "
+                  f"{stats['unknown_writes']} | {stats['max_read_gap_s']:.2f}s | "
+                  f"{stats['max_write_gap_s']:.2f}s | {captures} |"
+              )
+          PY
+
+      - name: Upload qualification evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rolling-release-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/rolling-release/pair.txt
+            ${{ runner.temp }}/rolling-release/build.log
+            ${{ runner.temp }}/rolling-release/builds/*/receipt.json
+            ${{ runner.temp }}/rolling-release/builds/*/sources/rafter-starter/Cargo.lock
+            ${{ runner.temp }}/rolling-release/*/rolling.log
+            ${{ runner.temp }}/rolling-release/*/node-*.log
+            ${{ runner.temp }}/rolling-release/*/tls.log
+            ${{ runner.temp }}/rolling-release/*/history.jsonl
+            ${{ runner.temp }}/rolling-release/*/traffic-summary.json
+            ${{ runner.temp }}/rolling-release/*/diagnostics-*.json
