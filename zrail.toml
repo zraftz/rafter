@@ -23,6 +23,15 @@ reason = "The published proptest library exposes the proptest crate root."
 kind = "registry"
 requirement = "1"
 
+[[dependencies.crate_root]]
+package = "rafter-invariant-test"
+root = "rafter_invariant_test"
+reason = "Kernel test fixtures use the published qualification toolkit's canonical crate root."
+[dependencies.crate_root.source]
+kind = "git"
+repository = "https://github.com/zraftz/rafter-qualification.git"
+rev = "1cec9edb4272bb49aeb7401aa2640576606754ee"
+
 [source.rust]
 module_docs = "required"
 facades = "declarative"
@@ -169,6 +178,62 @@ reason = "The reviewed `prop_assert_eq` expansion compares ordinary Rust express
 [source.rust.macros.allow.source]
 kind = "cargo-lock"
 package = "proptest"
+
+[[source.rust.macros.allow]]
+name = "rafter_invariant_test::oracle_assert"
+inputs = "opaque"
+field_mutation = "none"
+reason = "Records a source-bound oracle observation and checks an ordinary assertion."
+[source.rust.macros.allow.source]
+kind = "cargo-lock"
+package = "rafter-invariant-test"
+version = "0.0.1"
+source = "git+https://github.com/zraftz/rafter-qualification.git?rev=1cec9edb4272bb49aeb7401aa2640576606754ee#1cec9edb4272bb49aeb7401aa2640576606754ee"
+
+[[source.rust.macros.allow]]
+name = "rafter_invariant_test::oracle_assert_eq"
+inputs = "opaque"
+field_mutation = "none"
+reason = "Records a source-bound oracle observation and checks equality."
+[source.rust.macros.allow.source]
+kind = "cargo-lock"
+package = "rafter-invariant-test"
+version = "0.0.1"
+source = "git+https://github.com/zraftz/rafter-qualification.git?rev=1cec9edb4272bb49aeb7401aa2640576606754ee#1cec9edb4272bb49aeb7401aa2640576606754ee"
+
+[[source.rust.macros.allow]]
+name = "rafter_invariant_test::oracle_expect_err"
+inputs = "opaque"
+field_mutation = "none"
+reason = "Checks a detector invocation for its expected typed error."
+[source.rust.macros.allow.source]
+kind = "cargo-lock"
+package = "rafter-invariant-test"
+version = "0.0.1"
+source = "git+https://github.com/zraftz/rafter-qualification.git?rev=1cec9edb4272bb49aeb7401aa2640576606754ee#1cec9edb4272bb49aeb7401aa2640576606754ee"
+
+
+
+[[source.rust.macros.allow]]
+name = "rafter_invariant_test::oracle_violation"
+inputs = "opaque"
+field_mutation = "none"
+reason = "Reports an explicit invariant violation through the test oracle."
+[source.rust.macros.allow.source]
+kind = "cargo-lock"
+package = "rafter-invariant-test"
+version = "0.0.1"
+source = "git+https://github.com/zraftz/rafter-qualification.git?rev=1cec9edb4272bb49aeb7401aa2640576606754ee#1cec9edb4272bb49aeb7401aa2640576606754ee"
+
+[[source.rust.macros.allow]]
+name = "rafter_invariant_test::detector_test"
+field_mutation = "none"
+reason = "Wraps a kernel negative fixture in the source-bound detector session."
+[source.rust.macros.allow.source]
+kind = "cargo-lock"
+package = "rafter-invariant-test"
+version = "0.0.1"
+source = "git+https://github.com/zraftz/rafter-qualification.git?rev=1cec9edb4272bb49aeb7401aa2640576606754ee#1cec9edb4272bb49aeb7401aa2640576606754ee"
 
 [[source.rust.item_macros]]
 path = "tests/leader_append_only_property.rs"

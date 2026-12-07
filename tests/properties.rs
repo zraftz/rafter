@@ -23,6 +23,7 @@
 //! error, and bootstrap must reject any contiguous log that reaches
 //! `u64::MAX` with `BootstrapValidationError::LogIndexAtMaximum`.
 
+use rafter_invariant_test::{oracle_prop_assert, oracle_prop_assert_eq};
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
@@ -116,13 +117,12 @@ proptest! {
         acks in arb_acks(),
     ) {
         let expected = majority_recount(&set, &acks);
-        prop_assert_eq!(set.has_quorum(acks.iter().copied()), expected);
-        prop_assert_eq!(
+        oracle_prop_assert_eq!(set.has_quorum(acks.iter().copied()), expected);
+        oracle_prop_assert_eq!(
             MembershipConfig::stable(set.clone()).has_quorum(acks.iter().copied()),
             expected
         );
     }
-
     #[test]
     fn membership_joint_quorum_holds_iff_both_half_majorities_hold(
         old in arb_membership_set(),
@@ -133,14 +133,14 @@ proptest! {
         let config = MembershipConfig::joint(old.clone(), new.clone());
         let both_halves = majority_recount(&old, &acks) && majority_recount(&new, &acks);
 
-        prop_assert_eq!(joint.has_quorum(acks.iter().copied()), both_halves);
-        prop_assert_eq!(config.has_quorum(acks.iter().copied()), both_halves);
+        oracle_prop_assert_eq!(joint.has_quorum(acks.iter().copied()), both_halves);
+        oracle_prop_assert_eq!(config.has_quorum(acks.iter().copied()), both_halves);
 
         // A joint configuration never grants a quorum either half alone
         // would reject.
         if config.has_quorum(acks.iter().copied()) {
-            prop_assert!(old.has_quorum(acks.iter().copied()));
-            prop_assert!(new.has_quorum(acks.iter().copied()));
+            oracle_prop_assert!(old.has_quorum(acks.iter().copied()));
+            oracle_prop_assert!(new.has_quorum(acks.iter().copied()));
         }
     }
 
@@ -246,7 +246,7 @@ proptest! {
             && unique_learners.len() == learners.len()
             && unique_voters.is_disjoint(&unique_learners);
 
-        prop_assert_eq!(
+        oracle_prop_assert_eq!(
             result.is_ok(),
             valid,
             "validation disagrees for voters {:?} and learners {:?}: {:?}",
@@ -257,13 +257,13 @@ proptest! {
         if let Ok(set) = result {
             // Validation and accessors agree: sorted protocol order over
             // exactly the input id sets.
-            prop_assert!(strictly_ascending(set.voters()));
-            prop_assert!(strictly_ascending(set.learners()));
-            prop_assert_eq!(
+            oracle_prop_assert!(strictly_ascending(set.voters()));
+            oracle_prop_assert!(strictly_ascending(set.learners()));
+            oracle_prop_assert_eq!(
                 set.voters().iter().map(|id| id.0).collect::<BTreeSet<_>>(),
                 unique_voters
             );
-            prop_assert_eq!(
+            oracle_prop_assert_eq!(
                 set.learners().iter().map(|id| id.0).collect::<BTreeSet<_>>(),
                 unique_learners
             );
