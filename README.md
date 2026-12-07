@@ -24,4 +24,28 @@ example, see [rafter-runtime](https://github.com/zraftz/rafter-runtime).
 
 Run `zcheck` for formatting, architecture checks, lints, and tests.
 
+## Rolling release qualification
+
+The rolling release workflow builds the baseline and candidate once, then
+runs the three-node upgrade and rollback with clean stops and with SIGKILL.
+Both runs keep a reader and writer active and exercise cross-version snapshot
+and log catch-up. The Actions summary reports each run's result and progress
+gaps. Download its artifact for pinned build receipts, the workload history,
+node logs, and live diagnostics from any prolonged snapshot catch-up.
+
+Pushing a `vMAJOR.MINOR.PATCH[-PRERELEASE]` tag runs qualification
+for that tag's commit. The baseline is the highest earlier version on an
+ancestor commit. With no earlier reachable tag, the workflow uses the
+initial tested kernel baseline. To start a pre-release check, pass two full
+commit SHAs from Actions or the GitHub CLI.
+
+```sh
+gh workflow run rolling-release.yml --repo zraftz/rafter \
+  -f baseline_sha=BASELINE_FULL_SHA -f candidate_sha=CANDIDATE_FULL_SHA
+```
+
+A publishing workflow in this repository can call qualification with those
+SHAs and make its publishing job depend on the result. The starter, runtime,
+application, and transport revisions are pinned and shared by both builds.
+
 [Apache-2.0 license](LICENSE)
