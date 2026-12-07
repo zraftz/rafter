@@ -14,10 +14,10 @@ the supported pair you are upgrading from. Treat the initial baseline as a
 qualified source stack before the first published release. Its exact binary
 and replica fixtures are retained alongside the first candidate's evidence.
 
-## Qualify the pair
+## Replay the first pair
 
-Run the **Rolling release qualification** workflow with the two manifest
-paths. For example, after the first pair lands:
+Run the **Rolling release qualification** workflow with its tracked manifest
+paths.
 
     gh workflow run rolling-release.yml --repo zraftz/rafter \
       -f baseline_manifest=releases/first-baseline.json \
@@ -39,17 +39,9 @@ restore the archived synthetic cluster ID with the corresponding replica
 directory. The qualification bundle includes that ID and omits the generated
 TLS keys.
 
-## Publish the qualified candidate
+## Release publication
 
-Run **Publish a supported Rafter release** from the default branch. Supply
-the baseline and candidate manifest paths, the intended candidate kernel
-commit, and the release tag matching that commit's Cargo package version.
-The default run verifies the publication inputs and retains qualification
-evidence. Select **publish** (or pass `publish=true` via the CLI) to publish
-the public GitHub release after qualification.
-
-The publishing job runs after qualification and takes the checked
-bundle and startup proof from the same workflow run. It verifies both hashes,
-uploads the bundle, proof, and checksums to a release draft, then publishes.
-Future upgrade qualification
-can use the retained baseline manifest and binary from the release assets.
+[zraftz/releases](https://github.com/zraftz/releases) qualifies and publishes
+future Rafter stack releases. The original
+[v0.0.2-alpha.2 release](https://github.com/zraftz/rafter/releases/tag/v0.0.2-alpha.2)
+retains the first pair's binaries, replica fixtures, and qualification evidence.
