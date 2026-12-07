@@ -11,7 +11,24 @@ on:
         description: Candidate Rafter commit SHA (defaults to the selected ref)
         type: string
         required: false
+      baseline_manifest:
+        description: Tracked releases JSON manifest for the baseline stack
+        type: string
+        required: false
+      candidate_manifest:
+        description: Tracked releases JSON manifest for the candidate stack
+        type: string
+        required: false
   workflow_call:
+    outputs:
+      package_id:
+        value: ${{ jobs.rolling.outputs.package_id }}
+      pair_sha256:
+        value: ${{ jobs.rolling.outputs.pair_sha256 }}
+      candidate_sha:
+        value: ${{ jobs.rolling.outputs.candidate_sha }}
+      release_tag:
+        value: ${{ jobs.rolling.outputs.release_tag }}
     inputs:
       baseline_sha:
         type: string
@@ -19,11 +36,24 @@ on:
       candidate_sha:
         type: string
         required: true
+      baseline_manifest:
+        type: string
+        required: false
+      candidate_manifest:
+        type: string
+        required: false
+      release_tag:
+        type: string
+        required: false
   push:
     tags: ['v[0-9]*']
   pull_request:
     paths:
       - .github/workflows/rolling-release.yml
+      - .github/workflows/publish-release.yml
+      - releases/*.json
+      - scripts/release-contract.py
+      - scripts/test-release-contract.py
       - scripts/select-rolling-pair.py
       - scripts/test-select-rolling-pair.py
 
@@ -36,6 +66,11 @@ jobs:
     if: ${{ !github.event.deleted }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      package_id: ${{ steps.retention.outputs.artifact-id }}
+      pair_sha256: ${{ steps.pair.outputs.pair_sha256 }}
+      candidate_sha: ${{ steps.pair.outputs.candidate }}
+      release_tag: ${{ steps.pair.outputs.release_tag }}
     env:
       RUSTUP_TOOLCHAIN: 1.88.0
     defaults:
@@ -51,28 +86,56 @@ jobs:
 
       - name: Test release pair selection
         working-directory: sources/rafter
-        run: python3 scripts/test-select-rolling-pair.py
+        run: |
+          python3 scripts/test-select-rolling-pair.py
+          python3 scripts/test-release-contract.py
 
       - name: Select and record the exact commit pair
         id: pair
         working-directory: sources/rafter
         env:
           BASELINE_INPUT: ${{ inputs.baseline_sha }}
-          CANDIDATE: ${{ inputs.candidate_sha || github.sha }}
+          CANDIDATE_INPUT: ${{ inputs.candidate_sha }}
+          BASELINE_MANIFEST: ${{ inputs.baseline_manifest }}
+          CANDIDATE_MANIFEST: ${{ inputs.candidate_manifest }}
+          PUBLISH_TAG: ${{ inputs.release_tag }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           RELEASE_TAG: ${{ github.ref_type == 'tag' && !inputs.candidate_sha && github.ref_name || '' }}
         run: |
           evidence="$RUNNER_TEMP/rolling-release"
           mkdir -p "$evidence"
-          python3 scripts/select-rolling-pair.py \
-            --baseline "$BASELINE_INPUT" --candidate "$CANDIDATE" --tag "$RELEASE_TAG" \
-            | tee "$evidence/pair.txt" >> "$GITHUB_OUTPUT"
+          if [[ -n "$PUBLISH_TAG" && "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "::error::Publication must use the default branch workflow."
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && -z "$BASELINE_MANIFEST$CANDIDATE_MANIFEST" \
+              && -f releases/first-baseline.json && -f releases/first-candidate.json ]]; then
+            BASELINE_MANIFEST=releases/first-baseline.json
+            CANDIDATE_MANIFEST=releases/first-candidate.json
+          fi
+          if [[ -n "$BASELINE_MANIFEST$CANDIDATE_MANIFEST$PUBLISH_TAG" ]]; then
+            python3 scripts/release-contract.py prepare \
+              --baseline-manifest "$BASELINE_MANIFEST" --candidate-manifest "$CANDIDATE_MANIFEST" \
+              --baseline-sha "$BASELINE_INPUT" --candidate-sha "$CANDIDATE_INPUT" \
+              --release-tag "$PUBLISH_TAG" --evidence "$evidence" \
+              | tee "$evidence/pair.txt" >> "$GITHUB_OUTPUT"
+          else
+            fallback_candidate="$CANDIDATE_INPUT"
+            if [[ -z "$fallback_candidate" ]]; then
+              fallback_candidate="$GITHUB_SHA"
+            fi
+            python3 scripts/select-rolling-pair.py \
+              --baseline "$BASELINE_INPUT" --candidate "$fallback_candidate" --tag "$RELEASE_TAG" \
+              | tee "$evidence/pair.txt" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Check out the pinned starter harness
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: zraftz/rafter-starter
-          ref: 6f44d7024c9bf4417a9aada29a966920047d3231
+          ref: ${{ steps.pair.outputs.starter_sha || '6f44d7024c9bf4417a9aada29a966920047d3231' }}
           path: starter
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Install pinned Rust toolchain
@@ -83,12 +146,19 @@ jobs:
         env:
           BASELINE: ${{ steps.pair.outputs.baseline }}
           CANDIDATE: ${{ steps.pair.outputs.candidate }}
+          SUPPORTED_PAIR: ${{ steps.pair.outputs.supported_pair }}
         run: |
           evidence="$RUNNER_TEMP/rolling-release"
+          if [[ "$SUPPORTED_PAIR" == true ]]; then
+            pair=(--baseline-manifest "$evidence/manifests/baseline.json"
+                  --candidate-manifest "$evidence/manifests/candidate.json")
+          else
+            pair=(--baseline-kernel "$BASELINE" --candidate-kernel "$CANDIDATE")
+          fi
           python3 starter/scripts/build-rolling.py "$evidence/builds" \
             --source-root "$GITHUB_WORKSPACE/sources" --fetch-missing \
-            --baseline-kernel "$BASELINE" --candidate-kernel "$CANDIDATE" \
-            --target-dir "$RUNNER_TEMP/rolling-target" 2>&1 | tee "$evidence/build.log"
+            --target-dir "$RUNNER_TEMP/rolling-target" "${pair[@]}" \
+            2>&1 | tee "$evidence/build.log"
 
       - name: Roll forward and back with clean stops
         id: clean
@@ -105,6 +175,29 @@ jobs:
           python3 starter/scripts/rolling.py --build-dir "$evidence/builds" \
             --run-dir "$evidence/crash" --base-port 27420 --crash
 
+      - name: Drain, hand off, and roll forward and back
+        id: planned
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.pair.outputs.supported_pair == 'true' }}
+        run: |
+          evidence="$RUNNER_TEMP/rolling-release"
+          python3 starter/scripts/rolling.py --build-dir "$evidence/builds" \
+            --run-dir "$evidence/planned" --base-port 27440 --planned \
+            --fixtures-dir "$evidence/fixtures"
+
+      - name: Package the qualified binaries and replica fixtures
+        if: ${{ steps.pair.outputs.supported_pair == 'true' }}
+        working-directory: sources/rafter
+        run: python3 scripts/release-contract.py package --evidence "$RUNNER_TEMP/rolling-release"
+
+      - name: Retain the supported release pair
+        id: retention
+        if: ${{ steps.pair.outputs.supported_pair == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rafter-supported-pair-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rolling-release/release-assets
+          if-no-files-found: error
+
       - name: Summarize staged qualification
         if: ${{ always() }}
         env:
@@ -112,6 +205,7 @@ jobs:
           CANDIDATE: ${{ steps.pair.outputs.candidate }}
           CLEAN_OUTCOME: ${{ steps.clean.outcome }}
           CRASH_OUTCOME: ${{ steps.crash.outcome }}
+          PLANNED_OUTCOME: ${{ steps.planned.outcome }}
         run: |
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json
@@ -124,7 +218,7 @@ jobs:
           print(f"Candidate: {os.environ['CANDIDATE'] or 'unresolved'}\n")
           print("| Mode | Result | Reads | Writes | Unknown writes | Max read gap | Max write gap | Captures |")
           print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |")
-          for mode in ("clean", "crash"):
+          for mode in ("clean", "crash", "planned"):
               run = root / mode
               report = run / "traffic-summary.json"
               result = os.environ[f"{mode.upper()}_OUTCOME"] or "skipped"
@@ -149,6 +243,7 @@ jobs:
           path: |
             ${{ runner.temp }}/rolling-release/pair.txt
             ${{ runner.temp }}/rolling-release/build.log
+            ${{ runner.temp }}/rolling-release/manifests/*.json
             ${{ runner.temp }}/rolling-release/builds/*/receipt.json
             ${{ runner.temp }}/rolling-release/builds/*/sources/rafter-starter/Cargo.lock
             ${{ runner.temp }}/rolling-release/*/rolling.log
@@ -157,3 +252,4 @@ jobs:
             ${{ runner.temp }}/rolling-release/*/history.jsonl
             ${{ runner.temp }}/rolling-release/*/traffic-summary.json
             ${{ runner.temp }}/rolling-release/*/diagnostics-*.json
+            ${{ runner.temp }}/rolling-release/planned/startup-compatibility.json
