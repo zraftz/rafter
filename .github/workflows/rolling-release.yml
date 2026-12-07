@@ -50,7 +50,6 @@ on:
   pull_request:
     paths:
       - .github/workflows/rolling-release.yml
-      - .github/workflows/publish-release.yml
       - releases/*.json
       - scripts/release-contract.py
       - scripts/test-release-contract.py

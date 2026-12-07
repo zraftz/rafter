@@ -44,12 +44,12 @@ gh workflow run rolling-release.yml --repo zraftz/rafter \
   -f baseline_sha=BASELINE_FULL_SHA -f candidate_sha=CANDIDATE_FULL_SHA
 ```
 
-A publishing workflow in this repository can call qualification with those
-SHAs and make its publishing job depend on the result. The starter, runtime,
-application, and transport revisions are pinned and shared by both builds.
+The SHA-based check uses the same pinned starter, runtime, application, and
+transport revisions for both kernel builds.
 
-The [supported release contract](releases/README.md) pins both stacks, runs planned maintenance
-alongside failover qualification, and retains the tested binaries and replica fixtures. The
-publishing workflow requires that qualification before opening or updating a release draft.
+[zraftz/releases](https://github.com/zraftz/releases) qualifies and publishes
+full-stack releases. The [first supported pair](releases/README.md) records the
+original compatibility contract and links to its archived binaries and replica
+fixtures.
 
 [Apache-2.0 license](LICENSE)
