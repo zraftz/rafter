@@ -1,0 +1,23 @@
+[package]
+name = "rafter-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = "1"
+rafter = { path = ".." }
+
+[[bin]]
+name = "node_message_sequences"
+path = "fuzz_targets/node_message_sequences.rs"
+test = false
+doc = false
+bench = false
+
+# Keep libFuzzer out of the production workspace.
+[workspace]
