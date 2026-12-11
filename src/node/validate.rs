@@ -239,20 +239,20 @@ impl Node {
 }
 
 fn validate_membership_shape(membership: &MembershipConfig, label: &str) -> Result<(), String> {
-    let validate_set = |set: &crate::MembershipSet| {
-        crate::MembershipSet::new(set.voters().to_vec(), set.learners().to_vec())
-            .map_err(|error| format!("{label} is invalid: {error}"))
-            .and_then(|rebuilt| {
-                (rebuilt == *set)
-                    .then_some(())
-                    .ok_or_else(|| format!("{label} is not in canonical identity order"))
-            })
-    };
     match membership {
-        MembershipConfig::Stable(set) => validate_set(set),
+        MembershipConfig::Stable(set) => validate_membership_set(set, label),
         MembershipConfig::Joint(joint) => {
-            validate_set(joint.old())?;
-            validate_set(joint.new_membership())
+            validate_membership_set(joint.old(), label)?;
+            validate_membership_set(joint.new_membership(), label)
         }
     }
+}
+
+fn validate_membership_set(set: &crate::MembershipSet, label: &str) -> Result<(), String> {
+    let rebuilt = crate::MembershipSet::new(set.voters().to_vec(), set.learners().to_vec())
+        .map_err(|error| format!("{label} is invalid: {error}"))?;
+    if rebuilt != *set {
+        return Err(format!("{label} is not in canonical identity order"));
+    }
+    Ok(())
 }
