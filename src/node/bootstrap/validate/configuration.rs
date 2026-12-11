@@ -18,55 +18,80 @@ pub(super) fn recover_configuration(
     if let Some(stored) = stored {
         validate_floor(stored, commit_index)?;
         if stored.index > snapshot_index {
-            let retained = usize::try_from(stored.index.0 - snapshot_index.0 - 1)
-                .ok()
-                .and_then(|offset| log.get(offset))
-                .and_then(LogEntry::configuration_entry)
-                .map(|entry| CommittedConfiguration {
-                    index: stored.index,
-                    config_id: entry.config_id(),
-                })
-                .ok_or_else(|| missing(stored))?;
-            validate_identity(stored, retained)?;
+            validate_retained_configuration(stored, snapshot_index, log)?;
         } else {
-            if snapshot
-                .and_then(RaftSnapshotMetadata::committed_membership)
-                .is_none()
-            {
-                return Err(
-                    BootstrapValidationError::CompactedCommittedConfigurationWithoutSnapshotMembership {
-                        committed_configuration_index: stored.index,
-                    },
-                );
-            }
-            if let Some(captured) = captured {
-                // A snapshot explicitly naming an older configuration cannot
-                // justify a newer identity in its own covered prefix.
-                if stored.index > captured.index {
-                    return Err(missing(stored));
-                }
-                validate_identity(stored, captured)?;
-            }
+            validate_compacted_configuration(stored, snapshot, captured)?;
         }
     }
 
-    let retained = log.iter().enumerate().rev().find_map(|(offset, entry)| {
-        let index = LogIndex(snapshot_index.0 + offset as u64 + 1);
-        (index <= commit_index)
-            .then(|| {
-                entry
-                    .configuration_entry()
-                    .map(|entry| CommittedConfiguration {
-                        index,
-                        config_id: entry.config_id(),
-                    })
-            })
-            .flatten()
-    });
+    let retained = latest_retained_configuration(log, snapshot_index, commit_index);
     Ok([stored, captured, retained]
         .into_iter()
         .flatten()
         .max_by_key(|state| state.index))
+}
+
+fn validate_retained_configuration(
+    stored: CommittedConfiguration,
+    snapshot_index: LogIndex,
+    log: &[LogEntry],
+) -> Result<(), BootstrapValidationError> {
+    // The first retained entry is immediately after the snapshot boundary.
+    let retained = usize::try_from(stored.index.0 - snapshot_index.0 - 1)
+        .ok()
+        .and_then(|offset| log.get(offset))
+        .and_then(LogEntry::configuration_entry)
+        .map(|entry| CommittedConfiguration {
+            index: stored.index,
+            config_id: entry.config_id(),
+        })
+        .ok_or_else(|| missing(stored))?;
+    validate_identity(stored, retained)
+}
+
+fn validate_compacted_configuration(
+    stored: CommittedConfiguration,
+    snapshot: Option<&RaftSnapshotMetadata>,
+    captured: Option<CommittedConfiguration>,
+) -> Result<(), BootstrapValidationError> {
+    if snapshot
+        .and_then(RaftSnapshotMetadata::committed_membership)
+        .is_none()
+    {
+        return Err(
+            BootstrapValidationError::CompactedCommittedConfigurationWithoutSnapshotMembership {
+                committed_configuration_index: stored.index,
+            },
+        );
+    }
+    if let Some(captured) = captured {
+        // An older captured configuration cannot justify a newer identity
+        // in the part of the log already covered by the snapshot.
+        if stored.index > captured.index {
+            return Err(missing(stored));
+        }
+        validate_identity(stored, captured)?;
+    }
+    Ok(())
+}
+
+fn latest_retained_configuration(
+    log: &[LogEntry],
+    snapshot_index: LogIndex,
+    commit_index: LogIndex,
+) -> Option<CommittedConfiguration> {
+    log.iter().enumerate().rev().find_map(|(offset, entry)| {
+        let index = LogIndex(snapshot_index.0 + offset as u64 + 1);
+        if index > commit_index {
+            return None;
+        }
+        entry
+            .configuration_entry()
+            .map(|entry| CommittedConfiguration {
+                index,
+                config_id: entry.config_id(),
+            })
+    })
 }
 
 pub(super) fn validate_boundary_configuration(
